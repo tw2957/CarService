@@ -1,0 +1,156 @@
+package com.carservice.demo;
+
+import com.carservice.domain.Car;
+import com.carservice.domain.CarService;
+import com.carservice.domain.Client;
+import com.carservice.domain.Mechanic;
+import com.carservice.domain.Order;
+import com.carservice.domain.RepairJob;
+import com.carservice.domain.enums.OrderPriority;
+
+import java.math.BigDecimal;
+
+public final class CarServiceDemo {
+    private CarServiceDemo() {
+    }
+
+    public static void main(String[] args) {
+        CarService carService = new CarService();
+
+        Client client = new Client(1L, "Alice Johnson", "+380501234567", "alice@example.com");
+        Car car = new Car("WVWZZZ1JZXW000001", "Volkswagen", "Golf", 2020, client);
+        Mechanic mechanic = new Mechanic(1L, "Ivan Petrenko", "Engine diagnostics");
+
+        carService.registerClient(client);
+        carService.registerCar(car);
+        carService.registerMechanic(mechanic);
+        System.out.println("[OK] Registered client, car, and mechanic");
+
+        Order urgentOrder = carService.createOrder(car.getVin(), OrderPriority.URGENT);
+        RepairJob diagnostics = new RepairJob(
+                "Engine diagnostics",
+                new BigDecimal("35.00"),
+                new BigDecimal("80.00")
+        );
+        RepairJob oilService = new RepairJob(
+                "Oil and filter replacement",
+                new BigDecimal("120.50"),
+                new BigDecimal("45.00")
+        );
+
+        urgentOrder.addJob(diagnostics);
+        urgentOrder.addJob(oilService);
+        urgentOrder.diagnose();
+        urgentOrder.approve();
+        urgentOrder.assignMechanic(mechanic);
+        urgentOrder.startProgress();
+        diagnostics.markAsCompleted();
+        oilService.markAsCompleted();
+        urgentOrder.complete();
+
+        BigDecimal diagnosticsLaborWithMarkup = diagnostics.getLaborCost()
+                .multiply(new BigDecimal("1.20"));
+        BigDecimal oilLaborWithMarkup = oilService.getLaborCost()
+                .multiply(new BigDecimal("1.20"));
+
+        System.out.println("[OK] Order #" + urgentOrder.getId()
+                + " state: CREATED -> DIAGNOSED -> APPROVED -> IN_PROGRESS -> COMPLETED");
+        System.out.println("     Diagnostics: parts=" + diagnostics.getPartsCost()
+                + ", labor=" + diagnostics.getLaborCost()
+                + ", urgent labor=" + diagnosticsLaborWithMarkup);
+        System.out.println("     Oil service: parts=" + oilService.getPartsCost()
+                + ", labor=" + oilService.getLaborCost()
+                + ", urgent labor=" + oilLaborWithMarkup);
+        System.out.println("     Final calculated cost: " + urgentOrder.calculateTotal());
+
+        Order emptyOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        try {
+            emptyOrder.approve();
+            System.out.println("[ERROR] Empty order was approved unexpectedly");
+        } catch (IllegalStateException error) {
+            System.out.println("[EXPECTED ERROR] Approve order with no jobs: " + error.getMessage());
+        }
+
+        Order noMechanicOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        noMechanicOrder.addJob(new RepairJob(
+                "Brake inspection",
+                new BigDecimal("0.00"),
+                new BigDecimal("25.00")
+        ));
+        noMechanicOrder.approve();
+        try {
+            noMechanicOrder.startProgress();
+            System.out.println("[ERROR] Order started without a mechanic unexpectedly");
+        } catch (IllegalStateException error) {
+            System.out.println("[EXPECTED ERROR] Start without mechanic: " + error.getMessage());
+        }
+
+        Client secondClient = new Client(2L, "Bob Smith", "+380671234567", "bob@example.com");
+        Car secondCar = new Car("JH4TB2H26CC000002", "Honda", "S2000", 2012, secondClient);
+        carService.registerClient(secondClient);
+        carService.registerCar(secondCar);
+
+        Order busyOrder = carService.createOrder(secondCar.getVin(), OrderPriority.NORMAL);
+        busyOrder.addJob(new RepairJob(
+                "Suspension repair",
+                new BigDecimal("200.00"),
+                new BigDecimal("150.00")
+        ));
+        busyOrder.approve();
+        busyOrder.assignMechanic(mechanic);
+        busyOrder.startProgress();
+
+        Order mechanicConflictOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        try {
+            mechanicConflictOrder.assignMechanic(mechanic);
+            System.out.println("[ERROR] Busy mechanic was assigned unexpectedly");
+        } catch (IllegalStateException error) {
+            System.out.println("[EXPECTED ERROR] Assign busy mechanic: " + error.getMessage());
+        }
+
+        Order cancelledOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        cancelledOrder.cancel();
+        try {
+            cancelledOrder.addJob(new RepairJob(
+                    "Post-cancellation inspection",
+                    new BigDecimal("10.00"),
+                    new BigDecimal("10.00")
+            ));
+            System.out.println("[ERROR] Cancelled order was modified unexpectedly");
+        } catch (IllegalStateException error) {
+            System.out.println("[EXPECTED ERROR] Modify cancelled order: " + error.getMessage());
+        }
+
+        try {
+            urgentOrder.addJob(new RepairJob(
+                    "Post-completion inspection",
+                    new BigDecimal("10.00"),
+                    new BigDecimal("10.00")
+            ));
+            System.out.println("[ERROR] Completed order was modified unexpectedly");
+        } catch (IllegalStateException error) {
+            System.out.println("[EXPECTED ERROR] Modify completed order: " + error.getMessage());
+        }
+
+        Order illegalTransitionOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        try {
+            illegalTransitionOrder.complete();
+            System.out.println("[ERROR] Illegal CREATED -> COMPLETED transition succeeded unexpectedly");
+        } catch (IllegalStateException error) {
+            System.out.println("[EXPECTED ERROR] Illegal status transition: " + error.getMessage());
+        }
+
+        try {
+            carService.registerCar(new Car(
+                    car.getVin(),
+                    "Volkswagen",
+                    "Golf",
+                    2020,
+                    client
+            ));
+            System.out.println("[ERROR] Duplicate VIN was registered unexpectedly");
+        } catch (IllegalArgumentException error) {
+            System.out.println("[EXPECTED ERROR] Duplicate VIN: " + error.getMessage());
+        }
+    }
+}
