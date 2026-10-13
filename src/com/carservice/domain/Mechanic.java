@@ -28,14 +28,14 @@ public final class Mechanic {
         return specialization;
     }
 
-    public void occupy() {
+    void occupy() {
         if (busy) {
             throw new IllegalStateException("Mechanic is already busy");
         }
         busy = true;
     }
 
-    public void release() {
+    void release() {
         if (!busy) {
             throw new IllegalStateException("Mechanic is not busy");
         }

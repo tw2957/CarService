@@ -44,26 +44,16 @@ public final class CarServiceDemo {
         urgentOrder.approve();
         urgentOrder.assignMechanic(mechanic);
         urgentOrder.startProgress();
-        diagnostics.markAsCompleted();
-        oilService.markAsCompleted();
+        urgentOrder.completeJob(diagnostics);
+        urgentOrder.completeJob(oilService);
         urgentOrder.complete();
-
-        BigDecimal diagnosticsLaborWithMarkup = diagnostics.getLaborCost()
-                .multiply(new BigDecimal("1.20"));
-        BigDecimal oilLaborWithMarkup = oilService.getLaborCost()
-                .multiply(new BigDecimal("1.20"));
 
         System.out.println("[OK] Order #" + urgentOrder.getId()
                 + " state: CREATED -> DIAGNOSED -> APPROVED -> IN_PROGRESS -> COMPLETED");
-        System.out.println("     Diagnostics: parts=" + diagnostics.getPartsCost()
-                + ", labor=" + diagnostics.getLaborCost()
-                + ", urgent labor=" + diagnosticsLaborWithMarkup);
-        System.out.println("     Oil service: parts=" + oilService.getPartsCost()
-                + ", labor=" + oilService.getLaborCost()
-                + ", urgent labor=" + oilLaborWithMarkup);
-        System.out.println("     Final calculated cost: " + urgentOrder.calculateTotal());
+        printCostBreakdown(urgentOrder, diagnostics, oilService);
 
         Order emptyOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        emptyOrder.diagnose();
         try {
             emptyOrder.approve();
             System.out.println("[ERROR] Empty order was approved unexpectedly");
@@ -77,6 +67,7 @@ public final class CarServiceDemo {
                 new BigDecimal("0.00"),
                 new BigDecimal("25.00")
         ));
+        noMechanicOrder.diagnose();
         noMechanicOrder.approve();
         try {
             noMechanicOrder.startProgress();
@@ -91,11 +82,13 @@ public final class CarServiceDemo {
         carService.registerCar(secondCar);
 
         Order busyOrder = carService.createOrder(secondCar.getVin(), OrderPriority.NORMAL);
-        busyOrder.addJob(new RepairJob(
+        RepairJob busyOrderJob = new RepairJob(
                 "Suspension repair",
                 new BigDecimal("200.00"),
                 new BigDecimal("150.00")
-        ));
+        );
+        busyOrder.addJob(busyOrderJob);
+        busyOrder.diagnose();
         busyOrder.approve();
         busyOrder.assignMechanic(mechanic);
         busyOrder.startProgress();
@@ -107,6 +100,8 @@ public final class CarServiceDemo {
         } catch (IllegalStateException error) {
             System.out.println("[EXPECTED ERROR] Assign busy mechanic: " + error.getMessage());
         }
+        busyOrder.completeJob(busyOrderJob);
+        busyOrder.complete();
 
         Order cancelledOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
         cancelledOrder.cancel();
@@ -152,5 +147,37 @@ public final class CarServiceDemo {
         } catch (IllegalArgumentException error) {
             System.out.println("[EXPECTED ERROR] Duplicate VIN: " + error.getMessage());
         }
+    }
+
+    private static void printCostBreakdown(
+            Order order,
+            RepairJob diagnostics,
+            RepairJob oilService
+    ) {
+        System.out.println("[COST CALCULATION BREAKDOWN]");
+        printPriorityBreakdown(order, OrderPriority.NORMAL, diagnostics, oilService);
+        System.out.println();
+        printPriorityBreakdown(order, OrderPriority.URGENT, diagnostics, oilService);
+    }
+
+    private static void printPriorityBreakdown(
+            Order order,
+            OrderPriority priority,
+            RepairJob diagnostics,
+            RepairJob oilService
+    ) {
+        System.out.println("-- Under " + priority + " priority"
+                + (priority == OrderPriority.URGENT ? " (+20% on labor)" : "") + ":");
+        printJobCost(diagnostics, priority, "Diagnostics");
+        printJobCost(oilService, priority, "Oil service");
+        System.out.println("   Total (" + priority + "): " + order.calculateTotalFor(priority));
+    }
+
+    private static void printJobCost(RepairJob job, OrderPriority priority, String label) {
+        String laborLabel = priority == OrderPriority.URGENT ? "urgent labor" : "labor";
+        System.out.println("   " + label
+                + ": parts=" + job.getPartsCost()
+                + ", " + laborLabel + "=" + job.calculateLaborCost(priority)
+                + " (subtotal: " + job.calculateCost(priority) + ")");
     }
 }

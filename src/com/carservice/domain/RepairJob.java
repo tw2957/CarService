@@ -36,7 +36,7 @@ public final class RepairJob {
         return completed;
     }
 
-    public void markAsCompleted() {
+    void markAsCompleted() {
         if (completed) {
             throw new IllegalStateException("Repair job is already completed");
         }
@@ -44,6 +44,11 @@ public final class RepairJob {
     }
 
     public BigDecimal calculateCost(OrderPriority priority) {
+        return partsCost.add(calculateLaborCost(priority))
+                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal calculateLaborCost(OrderPriority priority) {
         if (priority == null) {
             throw new IllegalArgumentException("Order priority must not be null");
         }
@@ -52,8 +57,7 @@ public final class RepairJob {
                 ? laborCost.multiply(URGENT_LABOR_MARKUP)
                 : laborCost;
 
-        return partsCost.add(adjustedLaborCost)
-                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        return adjustedLaborCost.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
     private static String requireNonBlank(String value, String fieldName) {

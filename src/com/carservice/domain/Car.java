@@ -1,6 +1,7 @@
 package com.carservice.domain;
 
 import java.util.Objects;
+import java.util.Locale;
 
 public final class Car {
     private final String vin;
@@ -68,7 +69,7 @@ public final class Car {
     }
 
     private static String requireVin(String value) {
-        return requireNonBlank(value, "Car VIN");
+        return requireNonBlank(value, "Car VIN").toUpperCase(Locale.ROOT);
     }
 
     private static String requireNonBlank(String value, String fieldName) {

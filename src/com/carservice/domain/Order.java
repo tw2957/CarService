@@ -20,7 +20,7 @@ public final class Order {
     private OrderStatus status;
     private Mechanic mechanic;
 
-    public Order(Long id, Car car, OrderPriority priority) {
+    Order(Long id, Car car, OrderPriority priority) {
         if (id == null || id <= 0) {
             throw new IllegalArgumentException("Order id must be positive");
         }
@@ -61,7 +61,13 @@ public final class Order {
         if (status != OrderStatus.CREATED && status != OrderStatus.DIAGNOSED) {
             throw new IllegalStateException("Jobs can only be added to a created or diagnosed order");
         }
-        jobs.add(Objects.requireNonNull(job, "Repair job must not be null"));
+        if (job == null) {
+            throw new IllegalArgumentException("Repair job must not be null");
+        }
+        if (jobs.stream().anyMatch(existingJob -> existingJob == job)) {
+            throw new IllegalArgumentException("Repair job is already part of this order");
+        }
+        jobs.add(job);
     }
 
     public void diagnose() {
@@ -70,8 +76,8 @@ public final class Order {
     }
 
     public void approve() {
-        if (status != OrderStatus.CREATED && status != OrderStatus.DIAGNOSED) {
-            throw new IllegalStateException("Only a created or diagnosed order can be approved");
+        if (status != OrderStatus.DIAGNOSED) {
+            throw new IllegalStateException("Only a diagnosed order can be approved");
         }
         if (jobs.isEmpty()) {
             throw new IllegalStateException("An order must contain at least one job before approval");
@@ -80,13 +86,15 @@ public final class Order {
     }
 
     public void assignMechanic(Mechanic mechanic) {
-        checkMutable();
+        if (status != OrderStatus.CREATED
+                && status != OrderStatus.DIAGNOSED
+                && status != OrderStatus.APPROVED) {
+            throw new IllegalStateException(
+                    "A mechanic can only be assigned to a created, diagnosed, or approved order");
+        }
         Mechanic candidate = Objects.requireNonNull(mechanic, "Mechanic must not be null");
         if (candidate.isBusy()) {
             throw new IllegalStateException("Mechanic is already busy");
-        }
-        if (this.mechanic != null && this.mechanic != candidate && this.mechanic.isBusy()) {
-            this.mechanic.release();
         }
         this.mechanic = candidate;
     }
@@ -98,6 +106,17 @@ public final class Order {
         }
         mechanic.occupy();
         status = OrderStatus.IN_PROGRESS;
+    }
+
+    public void completeJob(RepairJob job) {
+        requireStatus(OrderStatus.IN_PROGRESS, "A repair job can only be completed for an in-progress order");
+        if (job == null) {
+            throw new IllegalArgumentException("Repair job must not be null");
+        }
+        if (jobs.stream().noneMatch(existingJob -> existingJob == job)) {
+            throw new IllegalArgumentException("Repair job does not belong to this order");
+        }
+        job.markAsCompleted();
     }
 
     public void complete() {
@@ -115,13 +134,17 @@ public final class Order {
                 && status != OrderStatus.APPROVED) {
             throw new IllegalStateException("Only a created, diagnosed, or approved order can be cancelled");
         }
-        if (mechanic != null && mechanic.isBusy()) {
-            mechanic.release();
-        }
         status = OrderStatus.CANCELLED;
     }
 
     public BigDecimal calculateTotal() {
+        return calculateTotalFor(priority);
+    }
+
+    public BigDecimal calculateTotalFor(OrderPriority priority) {
+        if (priority == null) {
+            throw new IllegalArgumentException("Order priority must not be null");
+        }
         return jobs.stream()
                 .map(job -> job.calculateCost(priority))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)

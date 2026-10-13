@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.Locale;
 
 public final class CarService {
     private final List<Client> clients = new ArrayList<>();
@@ -19,7 +20,12 @@ public final class CarService {
     private final AtomicLong nextOrderId = new AtomicLong(1);
 
     public void registerClient(Client client) {
-        clients.add(requireNonNull(client, "Client"));
+        Client registeredClient = requireNonNull(client, "Client");
+        if (clients.stream().anyMatch(existingClient -> existingClient.getId() == registeredClient.getId())) {
+            throw new IllegalArgumentException(
+                    "A client with id " + registeredClient.getId() + " is already registered");
+        }
+        clients.add(registeredClient);
     }
 
     public void registerCar(Car car) {
@@ -28,15 +34,25 @@ public final class CarService {
         if (cars.containsKey(vin)) {
             throw new IllegalArgumentException("A car with VIN '" + vin + "' is already registered");
         }
+        if (!clients.contains(registeredCar.getOwner())) {
+            throw new IllegalArgumentException(
+                    "Car owner with id " + registeredCar.getOwner().getId() + " must be registered first");
+        }
         cars.put(vin, registeredCar);
     }
 
     public void registerMechanic(Mechanic mechanic) {
-        mechanics.add(requireNonNull(mechanic, "Mechanic"));
+        Mechanic registeredMechanic = requireNonNull(mechanic, "Mechanic");
+        if (mechanics.stream().anyMatch(
+                existingMechanic -> existingMechanic.getId() == registeredMechanic.getId())) {
+            throw new IllegalArgumentException(
+                    "A mechanic with id " + registeredMechanic.getId() + " is already registered");
+        }
+        mechanics.add(registeredMechanic);
     }
 
     public Order createOrder(String vin, OrderPriority priority) {
-        String normalizedVin = requireNonBlank(vin, "VIN");
+        String normalizedVin = normalizeVin(vin);
         Car car = cars.get(normalizedVin);
         if (car == null) {
             throw new IllegalArgumentException("No registered car found for VIN '" + normalizedVin + "'");
@@ -63,7 +79,7 @@ public final class CarService {
         if (vin == null || vin.isBlank()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(cars.get(vin.trim()));
+        return Optional.ofNullable(cars.get(vin.trim().toUpperCase(Locale.ROOT)));
     }
 
     public List<Client> getClients() {
@@ -91,5 +107,9 @@ public final class CarService {
             throw new IllegalArgumentException(fieldName + " must not be null or blank");
         }
         return value.trim();
+    }
+
+    private static String normalizeVin(String value) {
+        return requireNonBlank(value, "VIN").toUpperCase(Locale.ROOT);
     }
 }
