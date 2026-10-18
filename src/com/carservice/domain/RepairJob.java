@@ -44,7 +44,17 @@ public final class RepairJob {
     }
 
     public BigDecimal calculateCost(OrderPriority priority) {
-        return partsCost.add(calculateLaborCost(priority))
+        return calculateCost(priority, ClientDiscount.NONE);
+    }
+
+    public BigDecimal calculateCost(OrderPriority priority, ClientDiscount discount) {
+        if (discount == null) {
+            throw new IllegalArgumentException("Client discount must not be null");
+        }
+        BigDecimal discountedParts = partsCost.multiply(discount.partsMultiplier());
+        BigDecimal discountedLabor = calculateLaborCost(priority)
+                .multiply(discount.laborMultiplier());
+        return discountedParts.add(discountedLabor)
                 .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 

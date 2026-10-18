@@ -138,17 +138,28 @@ public final class Order {
     }
 
     public BigDecimal calculateTotal() {
-        return calculateTotalFor(priority);
+        return calculateTotalFor(priority, car.getOwner().getDiscount());
     }
 
     public BigDecimal calculateTotalFor(OrderPriority priority) {
+        return calculateTotalFor(priority, ClientDiscount.NONE);
+    }
+
+    public BigDecimal calculateTotalFor(OrderPriority priority, ClientDiscount discount) {
         if (priority == null) {
             throw new IllegalArgumentException("Order priority must not be null");
         }
+        if (discount == null) {
+            throw new IllegalArgumentException("Client discount must not be null");
+        }
         return jobs.stream()
-                .map(job -> job.calculateCost(priority))
+                .map(job -> job.calculateCost(priority, discount))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal calculateTotalWithoutDiscount() {
+        return calculateTotalFor(priority, ClientDiscount.NONE);
     }
 
     private void checkMutable() {

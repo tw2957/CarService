@@ -3,12 +3,12 @@ package com.carservice.domain;
 import java.util.Objects;
 import java.util.Locale;
 
-public final class Car {
+public class Car {
     private final String vin;
     private final String brand;
     private final String model;
     private final int year;
-    private final Client owner;
+    private Client owner;
 
     public Car(String vin, String brand, String model, int year, Client owner) {
         this.vin = requireVin(vin);

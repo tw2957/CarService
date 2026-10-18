@@ -3,6 +3,8 @@ package com.carservice.demo;
 import com.carservice.domain.Car;
 import com.carservice.domain.CarService;
 import com.carservice.domain.Client;
+import com.carservice.domain.ClientDiscount;
+import com.carservice.domain.CorporateClient;
 import com.carservice.domain.Mechanic;
 import com.carservice.domain.Order;
 import com.carservice.domain.RepairJob;
@@ -11,8 +13,6 @@ import com.carservice.domain.enums.OrderPriority;
 import java.math.BigDecimal;
 
 public final class CarServiceDemo {
-    private CarServiceDemo() {
-    }
 
     public static void main(String[] args) {
         CarService carService = new CarService();
@@ -146,6 +146,83 @@ public final class CarServiceDemo {
             System.out.println("[ERROR] Duplicate VIN was registered unexpectedly");
         } catch (IllegalArgumentException error) {
             System.out.println("[EXPECTED ERROR] Duplicate VIN: " + error.getMessage());
+        }
+
+        System.out.println();
+        System.out.println("=== CORPORATE CLIENT DISCOUNTS ===");
+        ClientDiscount acmeDiscount = new ClientDiscount(
+                new BigDecimal("15"),
+                new BigDecimal("10")
+        );
+        CorporateClient acme = new CorporateClient(
+                3L,
+                "Acme Representative",
+                "+380931112233",
+                "fleet@acme.example",
+                "Acme Logistics",
+                acmeDiscount
+        );
+        Car acmeCar = new Car("ACMZZZ1JZXW000003", "Toyota", "Corolla", 2021, acme);
+        carService.registerClient(acme);
+        carService.registerCar(acmeCar);
+
+        Order acmeUrgentOrder = carService.createOrder(acmeCar.getVin(), OrderPriority.URGENT);
+        acmeUrgentOrder.addJob(new RepairJob(
+                "Engine diagnostics",
+                new BigDecimal("35.00"),
+                new BigDecimal("80.00")
+        ));
+        acmeUrgentOrder.addJob(new RepairJob(
+                "Oil and filter replacement",
+                new BigDecimal("120.50"),
+                new BigDecimal("45.00")
+        ));
+
+        Order acmeNormalOrder = carService.createOrder(acmeCar.getVin(), OrderPriority.NORMAL);
+        acmeNormalOrder.addJob(new RepairJob(
+                "Engine diagnostics",
+                new BigDecimal("35.00"),
+                new BigDecimal("80.00")
+        ));
+        acmeNormalOrder.addJob(new RepairJob(
+                "Oil and filter replacement",
+                new BigDecimal("120.50"),
+                new BigDecimal("45.00")
+        ));
+
+        System.out.println("[OK] Acme Logistics URGENT total without discount: "
+                + acmeUrgentOrder.calculateTotalWithoutDiscount());
+        System.out.println("[OK] Acme Logistics URGENT total with discount: "
+                + acmeUrgentOrder.calculateTotal());
+        System.out.println("[OK] Acme Logistics NORMAL total without discount: "
+                + acmeNormalOrder.calculateTotalWithoutDiscount());
+        System.out.println("[OK] Acme Logistics NORMAL total with discount: "
+                + acmeNormalOrder.calculateTotal());
+
+        try {
+            new ClientDiscount(new BigDecimal("120"), BigDecimal.ZERO);
+            System.out.println("[ERROR] 120% labor discount was accepted unexpectedly");
+        } catch (IllegalArgumentException error) {
+            System.out.println("[EXPECTED ERROR] Invalid discount: " + error.getMessage());
+        }
+        try {
+            new ClientDiscount(BigDecimal.ZERO, new BigDecimal("-5"));
+            System.out.println("[ERROR] -5% parts discount was accepted unexpectedly");
+        } catch (IllegalArgumentException error) {
+            System.out.println("[EXPECTED ERROR] Invalid discount: " + error.getMessage());
+        }
+        try {
+            new CorporateClient(
+                    4L,
+                    "Invalid Company Contact",
+                    "+380941234567",
+                    "invalid@example.com",
+                    "   ",
+                    ClientDiscount.NONE
+            );
+            System.out.println("[ERROR] Blank company name was accepted unexpectedly");
+        } catch (IllegalArgumentException error) {
+            System.out.println("[EXPECTED ERROR] Invalid company name: " + error.getMessage());
         }
     }
 

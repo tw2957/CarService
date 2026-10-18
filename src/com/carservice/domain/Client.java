@@ -1,10 +1,10 @@
 package com.carservice.domain;
 
-public final class Client {
+public class Client {
     private final long id;
-    private final String name;
-    private final String phone;
-    private final String email;
+    private String name;
+    private String phone;
+    private String email;
 
     public Client(long id, String name, String phone, String email) {
         if (id <= 0) {
@@ -31,6 +31,10 @@ public final class Client {
 
     public String getEmail() {
         return email;
+    }
+
+    public ClientDiscount getDiscount() {
+        return ClientDiscount.NONE;
     }
 
     @Override
