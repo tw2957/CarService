@@ -11,9 +11,9 @@ import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
 import com.carservice.pricing.ClientDiscountRule;
 import com.carservice.pricing.PriceBreakdown;
-import com.carservice.pricing.PriceCalculator;
 import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRule;
+import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
 import com.carservice.repository.memory.InMemoryRepairOrderRepository;
 import com.carservice.service.CarService;
@@ -48,7 +48,7 @@ public final class CarServiceDemo {
 
     private static DemoContext createContext() {
         CarService carService = new CarService();
-        PriceCalculator priceCalculator = new PriceCalculator(
+        PricingRuleEngine priceCalculator = new PricingRuleEngine(
                 List.of(new UrgentSurchargeRule(), new ClientDiscountRule()),
                 new BigDecimal("50.00")
         );
@@ -357,11 +357,11 @@ public final class CarServiceDemo {
         PricingRule fixedDiagnosticsFee = (current, ignored) ->
                 current.withLabor(current.labor().add(new BigDecimal("15.00")));
 
-        PriceCalculator feeThenDiscount = new PriceCalculator(
+        PricingRuleEngine feeThenDiscount = new PricingRuleEngine(
                 List.of(fixedDiagnosticsFee, new ClientDiscountRule()),
                 BigDecimal.ZERO
         );
-        PriceCalculator discountThenFee = new PriceCalculator(
+        PricingRuleEngine discountThenFee = new PricingRuleEngine(
                 List.of(new ClientDiscountRule(), fixedDiagnosticsFee),
                 BigDecimal.ZERO
         );

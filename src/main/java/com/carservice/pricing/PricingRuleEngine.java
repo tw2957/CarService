@@ -6,13 +6,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-public final class PriceCalculator {
+public final class PricingRuleEngine {
     private static final int MONEY_SCALE = 2;
 
     private final List<PricingRule> rules;
     private final BigDecimal minimumPrice;
 
-    public PriceCalculator(List<PricingRule> rules, BigDecimal minimumPrice) {
+    public PricingRuleEngine(List<PricingRule> rules, BigDecimal minimumPrice) {
         if (rules == null) {
             throw new IllegalArgumentException("Pricing rules must not be null");
         }
@@ -33,7 +33,13 @@ public final class PriceCalculator {
         validateArguments(base, context);
         PriceBreakdown current = base;
         for (PricingRule rule : rules) {
-            current = rule.apply(current, context);
+            PriceBreakdown next = rule.apply(current, context);
+            if (next == null) {
+                throw new IllegalStateException(
+                        "Pricing rule " + rule.getClass().getName() + " returned null"
+                );
+            }
+            current = next;
         }
         return current;
     }

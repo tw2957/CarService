@@ -8,8 +8,8 @@ import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
 import com.carservice.pricing.PriceBreakdown;
-import com.carservice.pricing.PriceCalculator;
 import com.carservice.pricing.PricingContext;
+import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.repository.RepairOrderRepository;
 
 import java.math.BigDecimal;
@@ -21,12 +21,12 @@ import java.util.function.Consumer;
 public final class RepairOrderService {
     private final RepairOrderRepository repository;
     private final CarService carService;
-    private final PriceCalculator priceCalculator;
+    private final PricingRuleEngine priceCalculator;
 
     public RepairOrderService(
             RepairOrderRepository repository,
             CarService carService,
-            PriceCalculator priceCalculator
+            PricingRuleEngine priceCalculator
     ) {
         this.repository = requireNonNull(repository, "Repair order repository");
         this.carService = requireNonNull(carService, "Car service");

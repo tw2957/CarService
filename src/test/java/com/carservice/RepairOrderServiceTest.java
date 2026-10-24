@@ -10,8 +10,8 @@ import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
 import com.carservice.pricing.ClientDiscountRule;
-import com.carservice.pricing.PriceCalculator;
 import com.carservice.pricing.PricingRule;
+import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
 import com.carservice.repository.RepairOrderRepository;
 import com.carservice.repository.memory.InMemoryRepairOrderRepository;
@@ -436,8 +436,8 @@ class RepairOrderServiceTest {
         assertEquals(OrderStatus.DIAGNOSED, fixture.service.getOrder(order.getId()).getStatus());
     }
 
-    private static PriceCalculator calculator(String minimumPrice) {
-        return new PriceCalculator(
+    private static PricingRuleEngine calculator(String minimumPrice) {
+        return new PricingRuleEngine(
                 List.of(new UrgentSurchargeRule(), new ClientDiscountRule()),
                 new BigDecimal(minimumPrice)
         );

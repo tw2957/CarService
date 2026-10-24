@@ -4,9 +4,9 @@ import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.pricing.ClientDiscountRule;
 import com.carservice.pricing.PriceBreakdown;
-import com.carservice.pricing.PriceCalculator;
 import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRule;
+import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,7 +19,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class PriceCalculatorTest {
+class PricingRuleEngineTest {
     private static final PricingRule URGENT = new UrgentSurchargeRule();
     private static final PricingRule DISCOUNT = new ClientDiscountRule();
 
@@ -37,7 +37,7 @@ class PriceCalculatorTest {
             String expected
     ) {
         // Given
-        PriceCalculator calculator = calculator(List.of(URGENT, DISCOUNT), "0.00");
+        PricingRuleEngine calculator = calculator(List.of(URGENT, DISCOUNT), "0.00");
         PricingContext context = new PricingContext(
                 urgent,
                 new BigDecimal(laborDiscount),
@@ -64,7 +64,7 @@ class PriceCalculatorTest {
             String expected
     ) {
         // Given
-        PriceCalculator calculator = calculator(List.of(), minimum);
+        PricingRuleEngine calculator = calculator(List.of(), minimum);
         PricingContext context = PricingContext.regular();
         PriceBreakdown base = new PriceBreakdown(new BigDecimal(total), BigDecimal.ZERO);
 
@@ -78,7 +78,7 @@ class PriceCalculatorTest {
     @Test
     void appliesMinimumAfterAFullDiscount() {
         // Given
-        PriceCalculator calculator = calculator(List.of(DISCOUNT), "50.00");
+        PricingRuleEngine calculator = calculator(List.of(DISCOUNT), "50.00");
         PricingContext context = new PricingContext(
                 false,
                 new BigDecimal("100"),
@@ -95,7 +95,7 @@ class PriceCalculatorTest {
     @Test
     void combinesUrgentAndDiscountRules() {
         // Given
-        PriceCalculator calculator = calculator(List.of(URGENT, DISCOUNT), "0.00");
+        PricingRuleEngine calculator = calculator(List.of(URGENT, DISCOUNT), "0.00");
         PricingContext context = new PricingContext(
                 true,
                 new BigDecimal("15"),
@@ -112,8 +112,8 @@ class PriceCalculatorTest {
     @Test
     void eachRuleAloneProducesItsOwnCommercialAdjustment() {
         // Given
-        PriceCalculator urgentCalculator = calculator(List.of(URGENT), "0.00");
-        PriceCalculator discountCalculator = calculator(List.of(DISCOUNT), "0.00");
+        PricingRuleEngine urgentCalculator = calculator(List.of(URGENT), "0.00");
+        PricingRuleEngine discountCalculator = calculator(List.of(DISCOUNT), "0.00");
         PricingContext context = new PricingContext(
                 true,
                 new BigDecimal("15"),
@@ -139,8 +139,8 @@ class PriceCalculatorTest {
                 new BigDecimal("15"),
                 new BigDecimal("10")
         );
-        PriceCalculator feeThenDiscount = calculator(List.of(fee, DISCOUNT), "0.00");
-        PriceCalculator discountThenFee = calculator(List.of(DISCOUNT, fee), "0.00");
+        PricingRuleEngine feeThenDiscount = calculator(List.of(fee, DISCOUNT), "0.00");
+        PricingRuleEngine discountThenFee = calculator(List.of(DISCOUNT, fee), "0.00");
 
         // When
         BigDecimal first = feeThenDiscount.calculate(standardBase(), context);
@@ -159,8 +159,8 @@ class PriceCalculatorTest {
                 new BigDecimal("15"),
                 new BigDecimal("10")
         );
-        PriceCalculator urgentThenDiscount = calculator(List.of(URGENT, DISCOUNT), "0.00");
-        PriceCalculator discountThenUrgent = calculator(List.of(DISCOUNT, URGENT), "0.00");
+        PricingRuleEngine urgentThenDiscount = calculator(List.of(URGENT, DISCOUNT), "0.00");
+        PricingRuleEngine discountThenUrgent = calculator(List.of(DISCOUNT, URGENT), "0.00");
 
         // When
         BigDecimal first = urgentThenDiscount.calculate(standardBase(), context);
@@ -177,7 +177,7 @@ class PriceCalculatorTest {
         // Given
         PricingRule fee = (current, context) ->
                 current.withLabor(current.labor().add(new BigDecimal("15.00")));
-        PriceCalculator calculator = calculator(List.of(fee), "0.00");
+        PricingRuleEngine calculator = calculator(List.of(fee), "0.00");
 
         // When
         BigDecimal result = calculator.calculate(standardBase(), PricingContext.regular());
@@ -194,7 +194,7 @@ class PriceCalculatorTest {
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> new PriceCalculator(rules, BigDecimal.ZERO)
+                () -> new PricingRuleEngine(rules, BigDecimal.ZERO)
         );
 
         // Then
@@ -210,7 +210,7 @@ class PriceCalculatorTest {
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> new PriceCalculator(rules, BigDecimal.ZERO)
+                () -> new PricingRuleEngine(rules, BigDecimal.ZERO)
         );
 
         // Then
@@ -225,7 +225,7 @@ class PriceCalculatorTest {
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> new PriceCalculator(List.of(), minimumPrice)
+                () -> new PricingRuleEngine(List.of(), minimumPrice)
         );
 
         // Then
@@ -236,7 +236,7 @@ class PriceCalculatorTest {
     void defensivelyCopiesOriginalRuleList() {
         // Given
         List<PricingRule> rules = new ArrayList<>();
-        PriceCalculator calculator = calculator(rules, "0.00");
+        PricingRuleEngine calculator = calculator(rules, "0.00");
 
         // When
         rules.add(URGENT);
@@ -249,7 +249,7 @@ class PriceCalculatorTest {
     @Test
     void repeatedCalculationsWithSameInputReturnEqualResults() {
         // Given
-        PriceCalculator calculator = calculator(List.of(URGENT, DISCOUNT), "50.00");
+        PricingRuleEngine calculator = calculator(List.of(URGENT, DISCOUNT), "50.00");
         PricingContext context = new PricingContext(
                 true,
                 new BigDecimal("15"),
@@ -264,6 +264,73 @@ class PriceCalculatorTest {
         assertEquals(first, second);
     }
 
+    @Test
+    void throwsWhenRuleReturnsNull() {
+        // Given
+        PricingRule nullRule = new PricingRule() {
+            @Override
+            public PriceBreakdown apply(PriceBreakdown current, PricingContext context) {
+                return null;
+            }
+        };
+        PricingRuleEngine engine = calculator(List.of(nullRule), "0.00");
+
+        // When
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> engine.calculate(standardBase(), PricingContext.regular())
+        );
+
+        // Then
+        assertEquals(
+                "Pricing rule " + nullRule.getClass().getName() + " returned null",
+                exception.getMessage()
+        );
+    }
+
+    @Test
+    void doesNotModifyInputs() {
+        // Given
+        PriceBreakdown base = standardBase();
+        PriceBreakdown originalBase = base;
+        PricingContext context = new PricingContext(
+                true,
+                new BigDecimal("15"),
+                new BigDecimal("10")
+        );
+        PricingContext originalContext = context;
+        PricingRuleEngine engine = calculator(List.of(URGENT, DISCOUNT), "0.00");
+
+        // When
+        engine.calculate(base, context);
+
+        // Then
+        assertEquals(originalBase, base);
+        assertEquals(originalContext.urgent(), context.urgent());
+        assertEquals(originalContext.laborDiscountPercent(), context.laborDiscountPercent());
+        assertEquals(originalContext.partsDiscountPercent(), context.partsDiscountPercent());
+    }
+
+    @Test
+    void reusesEngineWithDifferentContextsWithoutCrossCallState() {
+        // Given
+        PricingRuleEngine engine = calculator(List.of(URGENT, DISCOUNT), "0.00");
+        PricingContext urgentContext = new PricingContext(
+                true,
+                new BigDecimal("15"),
+                new BigDecimal("10")
+        );
+        PricingContext regularContext = PricingContext.regular();
+
+        // When
+        BigDecimal urgentResult = engine.calculate(standardBase(), urgentContext);
+        BigDecimal regularResult = engine.calculate(standardBase(), regularContext);
+
+        // Then
+        assertEquals(new BigDecimal("267.45"), urgentResult);
+        assertEquals(new BigDecimal("280.50"), regularResult);
+    }
+
     private static PriceBreakdown standardBase() {
         RepairOrder order = TestFixtures.orderWithTwoStandardJobs();
         return new PriceBreakdown(
@@ -272,7 +339,7 @@ class PriceCalculatorTest {
         );
     }
 
-    private static PriceCalculator calculator(List<PricingRule> rules, String minimumPrice) {
-        return new PriceCalculator(rules, new BigDecimal(minimumPrice));
+    private static PricingRuleEngine calculator(List<PricingRule> rules, String minimumPrice) {
+        return new PricingRuleEngine(rules, new BigDecimal(minimumPrice));
     }
 }

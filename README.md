@@ -1,0 +1,130 @@
+# Car Service
+
+Car Service is a Java console application for managing clients, cars, mechanics, repair jobs, repair orders, order lifecycles, and pricing.
+
+Lab 2 added the Maven project structure, repository abstraction with an in-memory implementation, `RepairOrderService`, independent pricing rules, minimum-price handling, JUnit 5/Mockito tests, and a service-driven console demo.
+
+## Requirements
+
+- JDK 21 or newer
+- Maven 3.9 or newer
+
+## Run
+
+Run the full test suite:
+
+```bash
+mvn clean test
+```
+
+Compile and run the console demo:
+
+```bash
+mvn compile exec:java
+```
+
+In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21+ SDK, then run `com.carservice.demo.CarServiceDemo` using the Run action.
+
+## Package structure
+
+- `com.carservice.domain` — clients, cars, mechanics, repair jobs, repair orders, discounts, and domain rules.
+- `com.carservice.domain.enums` — order status and priority enumerations.
+- `com.carservice.service` — client/car/mechanic registry, application orchestration, and missing-order exception.
+- `com.carservice.repository` — repair-order repository contract.
+- `com.carservice.repository.memory` — `LinkedHashMap`-based in-memory repair-order storage.
+- `com.carservice.pricing` — immutable pricing values, pricing context, calculator, and pricing rules.
+- `com.carservice.demo` — console scenarios and manual dependency wiring.
+- `src/test/java` — JUnit 5 and Mockito tests for the domain, pricing, repository, and application service.
+
+## Class diagram
+
+```mermaid
+classDiagram
+    class RepairOrderService
+    class CarService
+    class RepairOrderRepository {
+        <<interface>>
+    }
+    class InMemoryRepairOrderRepository
+    class PricingRuleEngine
+    class PricingRule {
+        <<interface>>
+    }
+    class UrgentSurchargeRule
+    class ClientDiscountRule
+    class RepairOrder
+    class RepairJob
+    class Car
+    class Mechanic
+    class Client
+    class CorporateClient
+
+    RepairOrderService --> RepairOrderRepository
+    RepairOrderRepository <|.. InMemoryRepairOrderRepository
+    RepairOrderService --> CarService
+    RepairOrderService --> PricingRuleEngine
+    PricingRuleEngine --> PricingRule
+    PricingRule <|.. UrgentSurchargeRule
+    PricingRule <|.. ClientDiscountRule
+    RepairOrder --> RepairJob
+    RepairOrder --> Car
+    RepairOrder --> Mechanic
+    CorporateClient --|> Client
+```
+
+## Design decisions
+
+`RepairOrder` owns the order state, lifecycle transitions, assigned mechanic, jobs, and base total. It does not calculate commercial prices, discounts, or minimum-price adjustments.
+
+`RepairOrderService` is the application layer. It loads orders, invokes domain operations, calculates prices through `PricingRuleEngine`, and saves successful changes. Domain validation remains in the domain objects rather than being duplicated in the service.
+
+`RepairOrderRepository` defines storage and search behavior. `InMemoryRepairOrderRepository` provides the current implementation without a database.
+
+The pricing package is separate from the domain. `PriceBreakdown` represents parts and labor, `PricingContext` supplies commercial inputs, `PricingRule` transforms a breakdown, and `PricingRuleEngine` applies an ordered rule list followed by the minimum-price floor.
+
+SOLID principles used:
+
+- **SRP:** domain, application orchestration, persistence, and pricing have separate responsibilities.
+- **OCP:** new pricing behavior can be added as a `PricingRule` without changing `PricingRuleEngine`.
+- **DIP:** `RepairOrderService` depends on `RepairOrderRepository`, not on the in-memory implementation.
+- **Constructor injection:** `RepairOrderService` receives its repository, registry, and price calculator through its constructor.
+
+Interfaces are used where substitution is required: repository storage and pricing rules. Concrete value objects and domain entities do not have unnecessary interfaces.
+
+The mechanic is the only resource assigned to an order. The project intentionally has no service bay.
+
+## Pricing
+
+The demo configures rules in this order:
+
+1. `UrgentSurchargeRule`
+2. `ClientDiscountRule`
+3. Minimum price floor in `PricingRuleEngine`
+
+The minimum price is always applied last. Rule order matters for non-percentage rules such as a fixed fee: applying a fixed fee before a discount discounts the fee, while applying it after a discount does not. Pure percentage multipliers commute mathematically, so urgent surcharge and discounts produce the same result in either order for exact arithmetic; intermediate scale-2 rounding can still make order observable for some values.
+
+To add a new pricing rule, implement `PricingRule`:
+
+```java
+PricingRule fixedFee = (current, context) ->
+        current.withLabor(current.labor().add(new BigDecimal("15.00")));
+```
+
+Pass the new rule in the list supplied to `PricingRuleEngine`; the engine itself does not need to change.
+
+## Missing orders
+
+`RepairOrderRepository.findById(id)` returns `Optional.empty()` when no order exists. `RepairOrderService.getOrder(id)` converts that result into `OrderNotFoundException` with the message `Repair order #<id> was not found`.
+
+## Tests and expected demo values
+
+The test suite covers domain invariants, base totals, pricing rules and calculator behavior, repository behavior, application-service transitions, persistence interactions, pricing, and failure-state preservation. Tests use JUnit 5 and Mockito.
+
+The demo produces these key values:
+
+- Regular URGENT base price: `280.50`
+- Regular URGENT commercial price: `305.50`
+- Corporate URGENT commercial price: `267.45`
+- Corporate NORMAL commercial price: `246.20`
+- Cheap order base price: `10.00`
+- Cheap order final price with the `50.00` minimum: `50.00`
