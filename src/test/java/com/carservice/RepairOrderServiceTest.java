@@ -1,0 +1,559 @@
+package com.carservice;
+
+import com.carservice.domain.Car;
+import com.carservice.domain.Client;
+import com.carservice.domain.ClientDiscount;
+import com.carservice.domain.CorporateClient;
+import com.carservice.domain.Mechanic;
+import com.carservice.domain.RepairJob;
+import com.carservice.domain.RepairOrder;
+import com.carservice.domain.enums.OrderPriority;
+import com.carservice.domain.enums.OrderStatus;
+import com.carservice.pricing.ClientDiscountRule;
+import com.carservice.pricing.PriceCalculator;
+import com.carservice.pricing.PricingRule;
+import com.carservice.pricing.UrgentSurchargeRule;
+import com.carservice.repository.RepairOrderRepository;
+import com.carservice.repository.memory.InMemoryRepairOrderRepository;
+import com.carservice.service.CarService;
+import com.carservice.service.OrderNotFoundException;
+import com.carservice.service.RepairOrderService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class RepairOrderServiceTest {
+    private enum Operation {
+        DIAGNOSE,
+        APPROVE,
+        START,
+        COMPLETE,
+        CANCEL
+    }
+
+    private enum Modification {
+        ADD_JOB,
+        ASSIGN_MECHANIC,
+        COMPLETE_JOB,
+        CANCEL
+    }
+
+    @ExtendWith(MockitoExtension.class)
+    static class RepositoryInteractionTests {
+        @Mock
+        private RepairOrderRepository repository;
+
+        private CarService carService;
+        private RepairOrderService service;
+
+        @BeforeEach
+        void setUp() {
+            carService = new CarService();
+            service = new RepairOrderService(repository, carService, calculator("0.00"));
+        }
+
+        @Test
+        void createOrderWithRegisteredVinUsesNextIdAndSavesOnce() {
+            // Given
+            Client client = TestFixtures.client();
+            Car car = TestFixtures.car(client);
+            carService.registerClient(client);
+            carService.registerCar(car);
+            when(repository.nextId()).thenReturn(41L);
+            when(repository.save(any(RepairOrder.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            // When
+            RepairOrder result = service.createOrder(car.getVin(), OrderPriority.NORMAL);
+
+            // Then
+            assertEquals(41L, result.getId());
+            verify(repository).nextId();
+            verify(repository).save(result);
+        }
+
+        @Test
+        void createOrderWithUnregisteredVinThrowsAndNeverSaves() {
+            // Given
+            when(repository.nextId()).thenReturn(41L);
+
+            // When
+            IllegalArgumentException exception = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> service.createOrder("UNKNOWN", OrderPriority.NORMAL)
+            );
+
+            // Then
+            assertTrue(exception.getMessage().contains("No registered car found"));
+            verify(repository, never()).nextId();
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        void getOrderForMissingIdThrowsOrderNotFoundException() {
+            // Given
+            when(repository.findById(9999L)).thenReturn(Optional.empty());
+
+            // When
+            OrderNotFoundException exception = assertThrows(
+                    OrderNotFoundException.class,
+                    () -> service.getOrder(9999L)
+            );
+
+            // Then
+            assertEquals("Repair order #9999 was not found", exception.getMessage());
+        }
+
+        @Test
+        void failedDomainOperationDoesNotSave() {
+            // Given
+            RepairOrder emptyOrder = registeredOrder(1L, OrderPriority.NORMAL);
+            when(repository.findById(1L)).thenReturn(Optional.of(emptyOrder));
+
+            // When
+            assertThrows(IllegalStateException.class, () -> service.approve(1L));
+
+            // Then
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        void successfulDomainOperationSavesExactlyOnce() {
+            // Given
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            when(repository.save(any(RepairOrder.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            // When
+            RepairOrder result = service.diagnose(1L);
+
+            // Then
+            assertEquals(OrderStatus.DIAGNOSED, result.getStatus());
+            verify(repository).save(order);
+        }
+
+        private RepairOrder registeredOrder(long id, OrderPriority priority) {
+            Client client = TestFixtures.client();
+            Car car = TestFixtures.car(client);
+            carService.registerClient(client);
+            carService.registerCar(car);
+            RepairOrder order = new RepairOrder(id, car, priority);
+            when(repository.save(any(RepairOrder.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            return order;
+        }
+    }
+
+    static Stream<Arguments> lifecycleTransitions() {
+        return Stream.of(
+                Arguments.of(OrderStatus.CREATED, Operation.DIAGNOSE, true),
+                Arguments.of(OrderStatus.CREATED, Operation.APPROVE, false),
+                Arguments.of(OrderStatus.CREATED, Operation.START, false),
+                Arguments.of(OrderStatus.CREATED, Operation.COMPLETE, false),
+                Arguments.of(OrderStatus.CREATED, Operation.CANCEL, true),
+                Arguments.of(OrderStatus.DIAGNOSED, Operation.DIAGNOSE, false),
+                Arguments.of(OrderStatus.DIAGNOSED, Operation.APPROVE, true),
+                Arguments.of(OrderStatus.DIAGNOSED, Operation.START, false),
+                Arguments.of(OrderStatus.DIAGNOSED, Operation.COMPLETE, false),
+                Arguments.of(OrderStatus.DIAGNOSED, Operation.CANCEL, true),
+                Arguments.of(OrderStatus.APPROVED, Operation.DIAGNOSE, false),
+                Arguments.of(OrderStatus.APPROVED, Operation.APPROVE, false),
+                Arguments.of(OrderStatus.APPROVED, Operation.START, true),
+                Arguments.of(OrderStatus.APPROVED, Operation.COMPLETE, false),
+                Arguments.of(OrderStatus.APPROVED, Operation.CANCEL, true),
+                Arguments.of(OrderStatus.IN_PROGRESS, Operation.DIAGNOSE, false),
+                Arguments.of(OrderStatus.IN_PROGRESS, Operation.APPROVE, false),
+                Arguments.of(OrderStatus.IN_PROGRESS, Operation.START, false),
+                Arguments.of(OrderStatus.IN_PROGRESS, Operation.COMPLETE, true),
+                Arguments.of(OrderStatus.IN_PROGRESS, Operation.CANCEL, false),
+                Arguments.of(OrderStatus.COMPLETED, Operation.DIAGNOSE, false),
+                Arguments.of(OrderStatus.COMPLETED, Operation.APPROVE, false),
+                Arguments.of(OrderStatus.COMPLETED, Operation.START, false),
+                Arguments.of(OrderStatus.COMPLETED, Operation.COMPLETE, false),
+                Arguments.of(OrderStatus.COMPLETED, Operation.CANCEL, false),
+                Arguments.of(OrderStatus.CANCELLED, Operation.DIAGNOSE, false),
+                Arguments.of(OrderStatus.CANCELLED, Operation.APPROVE, false),
+                Arguments.of(OrderStatus.CANCELLED, Operation.START, false),
+                Arguments.of(OrderStatus.CANCELLED, Operation.COMPLETE, false),
+                Arguments.of(OrderStatus.CANCELLED, Operation.CANCEL, false)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("lifecycleTransitions")
+    void lifecycleOperationIsAllowedOnlyForItsExpectedStatus(
+            OrderStatus targetStatus,
+            Operation operation,
+            boolean allowed
+    ) {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder order = fixture.orderAt(targetStatus);
+        fixture.prepareForOperation(order, operation);
+
+        // When
+        boolean succeeded = false;
+        try {
+            fixture.invoke(order, operation);
+            succeeded = true;
+        } catch (IllegalStateException exception) {
+            // Expected for forbidden transitions.
+        }
+
+        // Then
+        assertEquals(allowed, succeeded);
+    }
+
+    @Test
+    void fullLifecycleEndsCompletedAndReleasesMechanic() {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder order = fixture.createOrder(OrderPriority.NORMAL);
+        RepairJob job = TestFixtures.job(new BigDecimal("35.00"), new BigDecimal("80.00"));
+        fixture.service.addJob(order.getId(), job);
+        fixture.service.diagnose(order.getId());
+        fixture.service.approve(order.getId());
+        fixture.service.assignMechanic(order.getId(), fixture.mechanic);
+
+        // When
+        fixture.service.startProgress(order.getId());
+        fixture.service.completeJob(order.getId(), job);
+        fixture.service.complete(order.getId());
+
+        // Then
+        assertEquals(OrderStatus.COMPLETED, fixture.service.getOrder(order.getId()).getStatus());
+        assertFalse(fixture.mechanic.isBusy());
+    }
+
+    @Test
+    void completeFailsWhileAnyJobIsIncomplete() {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder order = fixture.orderReadyForProgress();
+        RepairJob job = order.getJobs().get(0);
+        fixture.service.startProgress(order.getId());
+
+        // When
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> fixture.service.complete(order.getId())
+        );
+
+        // Then
+        assertEquals("All repair jobs must be completed first", exception.getMessage());
+        assertEquals(OrderStatus.IN_PROGRESS, fixture.service.getOrder(order.getId()).getStatus());
+        assertFalse(job.isCompleted());
+    }
+
+    @Test
+    void completeJobFailsWhenOrderIsNotInProgress() {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder order = fixture.createOrder(OrderPriority.NORMAL);
+        RepairJob job = TestFixtures.job(BigDecimal.ZERO, new BigDecimal("10.00"));
+        fixture.service.addJob(order.getId(), job);
+
+        // When
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> fixture.service.completeJob(order.getId(), job)
+        );
+
+        // Then
+        assertEquals(
+                "A repair job can only be completed for an in-progress order",
+                exception.getMessage()
+        );
+        assertFalse(job.isCompleted());
+    }
+
+    @Test
+    void startFailsWithoutAssignedMechanic() {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder order = fixture.createOrder(OrderPriority.NORMAL);
+        fixture.service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, new BigDecimal("10.00")));
+        fixture.service.diagnose(order.getId());
+        fixture.service.approve(order.getId());
+
+        // When
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> fixture.service.startProgress(order.getId())
+        );
+
+        // Then
+        assertEquals(
+                "An order must have an assigned mechanic before starting",
+                exception.getMessage()
+        );
+        assertEquals(OrderStatus.APPROVED, fixture.service.getOrder(order.getId()).getStatus());
+    }
+
+    @Test
+    void oneMechanicCannotServeTwoInProgressOrders() {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder first = fixture.orderReadyForProgress();
+        RepairOrder second = fixture.createOrder(OrderPriority.NORMAL);
+        fixture.service.addJob(second.getId(), TestFixtures.job(BigDecimal.ZERO, new BigDecimal("10.00")));
+        fixture.service.diagnose(second.getId());
+        fixture.service.approve(second.getId());
+        fixture.service.assignMechanic(second.getId(), fixture.mechanic);
+
+        // When
+        fixture.service.startProgress(first.getId());
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> fixture.service.startProgress(second.getId())
+        );
+
+        // Then
+        assertEquals("Mechanic is already busy", exception.getMessage());
+        assertEquals(OrderStatus.APPROVED, fixture.service.getOrder(second.getId()).getStatus());
+    }
+
+    static Stream<Arguments> terminalOrderModifications() {
+        return Stream.of(
+                Arguments.of(OrderStatus.COMPLETED, Modification.ADD_JOB),
+                Arguments.of(OrderStatus.COMPLETED, Modification.ASSIGN_MECHANIC),
+                Arguments.of(OrderStatus.COMPLETED, Modification.COMPLETE_JOB),
+                Arguments.of(OrderStatus.COMPLETED, Modification.CANCEL),
+                Arguments.of(OrderStatus.CANCELLED, Modification.ADD_JOB),
+                Arguments.of(OrderStatus.CANCELLED, Modification.ASSIGN_MECHANIC),
+                Arguments.of(OrderStatus.CANCELLED, Modification.COMPLETE_JOB),
+                Arguments.of(OrderStatus.CANCELLED, Modification.CANCEL)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("terminalOrderModifications")
+    void completedAndCancelledOrdersCannotBeModified(
+            OrderStatus terminalStatus,
+            Modification modification
+    ) {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder order = terminalStatus == OrderStatus.COMPLETED
+                ? fixture.completedOrder()
+                : fixture.createOrder(OrderPriority.NORMAL);
+        if (terminalStatus == OrderStatus.CANCELLED) {
+            fixture.service.cancel(order.getId());
+        }
+        RepairJob job = TestFixtures.job(BigDecimal.ZERO, new BigDecimal("10.00"));
+
+        // When
+        assertThrows(IllegalStateException.class, () -> fixture.invokeModification(order, modification, job));
+
+        // Then
+        assertEquals(terminalStatus, fixture.service.getOrder(order.getId()).getStatus());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "NORMAL, false, 0, 0, 280.50",
+            "URGENT, true, 0, 0, 305.50",
+            "NORMAL, false, 15, 10, 246.20",
+            "URGENT, true, 15, 10, 267.45"
+    })
+    void calculatesBaseAndFinalPricesThroughTheService(
+            OrderPriority priority,
+            boolean urgent,
+            String laborDiscount,
+            String partsDiscount,
+            String expectedFinal
+    ) {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        Client owner = laborDiscount.equals("0")
+                ? TestFixtures.client()
+                : TestFixtures.corporateClient(new BigDecimal(laborDiscount), new BigDecimal(partsDiscount));
+        Car car = laborDiscount.equals("0")
+                ? fixture.car
+                : new Car("CORPORATEVIN000001", "Corporate", "Model", 2021, owner);
+        fixture.registerClientAndCar(owner, car);
+        RepairOrder order = fixture.service.createOrder(car.getVin(), priority);
+        fixture.service.addJob(order.getId(), TestFixtures.job(new BigDecimal("35.00"), new BigDecimal("80.00")));
+        fixture.service.addJob(order.getId(), TestFixtures.job(new BigDecimal("120.50"), new BigDecimal("45.00")));
+
+        // When
+        BigDecimal base = fixture.service.calculateBasePrice(order.getId());
+        BigDecimal finalPrice = fixture.service.calculateFinalPrice(order.getId());
+
+        // Then
+        assertEquals(new BigDecimal("280.50"), base);
+        assertEquals(new BigDecimal(expectedFinal), finalPrice);
+    }
+
+    @Test
+    void appliesMinimumPriceThroughTheService() {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder order = fixture.createOrder(OrderPriority.NORMAL);
+        fixture.service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, new BigDecimal("10.00")));
+
+        // When
+        BigDecimal base = fixture.service.calculateBasePrice(order.getId());
+        BigDecimal finalPrice = fixture.service.calculateFinalPrice(order.getId());
+
+        // Then
+        assertEquals(new BigDecimal("10.00"), base);
+        assertEquals(new BigDecimal("50.00"), finalPrice);
+    }
+
+    @Test
+    void failedOperationLeavesStoredOrderAtPreviousStatus() {
+        // Given
+        RealServiceFixture fixture = new RealServiceFixture();
+        RepairOrder order = fixture.createOrder(OrderPriority.NORMAL);
+        fixture.service.diagnose(order.getId());
+
+        // When
+        assertThrows(IllegalStateException.class, () -> fixture.service.approve(order.getId()));
+
+        // Then
+        assertEquals(OrderStatus.DIAGNOSED, fixture.service.getOrder(order.getId()).getStatus());
+    }
+
+    private static PriceCalculator calculator(String minimumPrice) {
+        return new PriceCalculator(
+                List.of(new UrgentSurchargeRule(), new ClientDiscountRule()),
+                new BigDecimal(minimumPrice)
+        );
+    }
+
+    private static final class RealServiceFixture {
+        private final CarService carService = new CarService();
+        private final InMemoryRepairOrderRepository repository = new InMemoryRepairOrderRepository();
+        private final RepairOrderService service = new RepairOrderService(
+                repository,
+                carService,
+                calculator("50.00")
+        );
+        private final Client client = TestFixtures.client();
+        private final Car car = TestFixtures.car(client);
+        private final Mechanic mechanic = TestFixtures.mechanic();
+
+        private RealServiceFixture() {
+            registerClientAndCar(client, car);
+            carService.registerMechanic(mechanic);
+        }
+
+        private void registerClientAndCar(Client owner, Car registeredCar) {
+            if (!carService.getClients().contains(owner)) {
+                carService.registerClient(owner);
+            }
+            if (!carService.getCars().containsValue(registeredCar)) {
+                carService.registerCar(registeredCar);
+            }
+        }
+
+        private RepairOrder createOrder(OrderPriority priority) {
+            return service.createOrder(car.getVin(), priority);
+        }
+
+        private RepairOrder orderAt(OrderStatus status) {
+            RepairOrder order = createOrder(OrderPriority.NORMAL);
+            switch (status) {
+                case CREATED -> {
+                }
+                case DIAGNOSED -> {
+                    service.diagnose(order.getId());
+                    service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.ZERO));
+                }
+                case APPROVED -> {
+                    service.diagnose(order.getId());
+                    service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.ZERO));
+                    service.approve(order.getId());
+                }
+                case IN_PROGRESS -> {
+                    service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.ZERO));
+                    service.diagnose(order.getId());
+                    service.approve(order.getId());
+                    service.assignMechanic(order.getId(), mechanic);
+                    service.startProgress(order.getId());
+                }
+                case COMPLETED -> {
+                    service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.ZERO));
+                    service.diagnose(order.getId());
+                    service.approve(order.getId());
+                    service.assignMechanic(order.getId(), mechanic);
+                    service.startProgress(order.getId());
+                    RepairJob job = service.getOrder(order.getId()).getJobs().get(0);
+                    service.completeJob(order.getId(), job);
+                    service.complete(order.getId());
+                }
+                case CANCELLED -> service.cancel(order.getId());
+            }
+            return service.getOrder(order.getId());
+        }
+
+        private void prepareForOperation(RepairOrder order, Operation operation) {
+            if (order.getStatus() == OrderStatus.APPROVED && operation == Operation.START) {
+                service.assignMechanic(order.getId(), mechanic);
+            }
+            if (order.getStatus() == OrderStatus.IN_PROGRESS && operation == Operation.COMPLETE) {
+                service.completeJob(order.getId(), order.getJobs().get(0));
+            }
+        }
+
+        private void invoke(RepairOrder order, Operation operation) {
+            switch (operation) {
+                case DIAGNOSE -> service.diagnose(order.getId());
+                case APPROVE -> service.approve(order.getId());
+                case START -> service.startProgress(order.getId());
+                case COMPLETE -> service.complete(order.getId());
+                case CANCEL -> service.cancel(order.getId());
+            }
+        }
+
+        private RepairOrder orderReadyForProgress() {
+            RepairOrder order = createOrder(OrderPriority.NORMAL);
+            service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.TEN));
+            service.diagnose(order.getId());
+            service.approve(order.getId());
+            service.assignMechanic(order.getId(), mechanic);
+            return service.getOrder(order.getId());
+        }
+
+        private RepairOrder completedOrder() {
+            RepairOrder order = orderReadyForProgress();
+            RepairJob job = service.getOrder(order.getId()).getJobs().get(0);
+            service.startProgress(order.getId());
+            service.completeJob(order.getId(), job);
+            service.complete(order.getId());
+            return service.getOrder(order.getId());
+        }
+
+        private void invokeModification(RepairOrder order, Modification modification, RepairJob job) {
+            switch (modification) {
+                case ADD_JOB -> service.addJob(order.getId(), job);
+                case ASSIGN_MECHANIC -> service.assignMechanic(order.getId(), mechanic);
+                case COMPLETE_JOB -> service.completeJob(order.getId(), job);
+                case CANCEL -> service.cancel(order.getId());
+            }
+        }
+    }
+
+}
