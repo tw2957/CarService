@@ -1,7 +1,6 @@
 package com.carservice.demo;
 
 import com.carservice.domain.Car;
-import com.carservice.domain.CarService;
 import com.carservice.domain.Client;
 import com.carservice.domain.ClientDiscount;
 import com.carservice.domain.CorporateClient;
@@ -15,6 +14,9 @@ import com.carservice.pricing.PriceCalculator;
 import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRule;
 import com.carservice.pricing.UrgentSurchargeRule;
+import com.carservice.repository.memory.InMemoryRepairOrderRepository;
+import com.carservice.service.CarService;
+import com.carservice.service.RepairOrderService;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -24,6 +26,15 @@ public final class CarServiceDemo {
 
     public static void main(String[] args) {
         CarService carService = new CarService();
+        PriceCalculator priceCalculator = new PriceCalculator(
+                List.of(new UrgentSurchargeRule(), new ClientDiscountRule()),
+                new BigDecimal("50.00")
+        );
+        RepairOrderService orderService = new RepairOrderService(
+                new InMemoryRepairOrderRepository(),
+                carService,
+                priceCalculator
+        );
 
         Client client = new Client(1L, "Alice Johnson", "+380501234567", "alice@example.com");
         Car car = new Car("WVWZZZ1JZXW000001", "Volkswagen", "Golf", 2020, client);
@@ -34,7 +45,7 @@ public final class CarServiceDemo {
         carService.registerMechanic(mechanic);
         System.out.println("[OK] Registered client, car, and mechanic");
 
-        RepairOrder urgentOrder = carService.createOrder(car.getVin(), OrderPriority.URGENT);
+        RepairOrder urgentOrder = orderService.createOrder(car.getVin(), OrderPriority.URGENT);
         RepairJob diagnostics = new RepairJob(
                 "Engine diagnostics",
                 new BigDecimal("35.00"),
@@ -46,39 +57,40 @@ public final class CarServiceDemo {
                 new BigDecimal("45.00")
         );
 
-        urgentOrder.addJob(diagnostics);
-        urgentOrder.addJob(oilService);
-        urgentOrder.diagnose();
-        urgentOrder.approve();
-        urgentOrder.assignMechanic(mechanic);
-        urgentOrder.startProgress();
-        urgentOrder.completeJob(diagnostics);
-        urgentOrder.completeJob(oilService);
-        urgentOrder.complete();
+        orderService.addJob(urgentOrder.getId(), diagnostics);
+        orderService.addJob(urgentOrder.getId(), oilService);
+        orderService.diagnose(urgentOrder.getId());
+        orderService.approve(urgentOrder.getId());
+        orderService.assignMechanic(urgentOrder.getId(), mechanic);
+        orderService.startProgress(urgentOrder.getId());
+        orderService.completeJob(urgentOrder.getId(), diagnostics);
+        orderService.completeJob(urgentOrder.getId(), oilService);
+        orderService.complete(urgentOrder.getId());
 
         System.out.println("[OK] Order #" + urgentOrder.getId()
                 + " state: CREATED -> DIAGNOSED -> APPROVED -> IN_PROGRESS -> COMPLETED");
         printCostBreakdown(urgentOrder, diagnostics, oilService);
 
-        RepairOrder emptyOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
-        emptyOrder.diagnose();
+        RepairOrder emptyOrder = orderService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        orderService.diagnose(emptyOrder.getId());
         try {
-            emptyOrder.approve();
+            orderService.approve(emptyOrder.getId());
             System.out.println("[ERROR] Empty order was approved unexpectedly");
         } catch (IllegalStateException error) {
             System.out.println("[EXPECTED ERROR] Approve order with no jobs: " + error.getMessage());
         }
 
-        RepairOrder noMechanicOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
-        noMechanicOrder.addJob(new RepairJob(
+        RepairOrder noMechanicOrder = orderService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        RepairJob noMechanicJob = new RepairJob(
                 "Brake inspection",
                 new BigDecimal("0.00"),
                 new BigDecimal("25.00")
-        ));
-        noMechanicOrder.diagnose();
-        noMechanicOrder.approve();
+        );
+        orderService.addJob(noMechanicOrder.getId(), noMechanicJob);
+        orderService.diagnose(noMechanicOrder.getId());
+        orderService.approve(noMechanicOrder.getId());
         try {
-            noMechanicOrder.startProgress();
+            orderService.startProgress(noMechanicOrder.getId());
             System.out.println("[ERROR] Order started without a mechanic unexpectedly");
         } catch (IllegalStateException error) {
             System.out.println("[EXPECTED ERROR] Start without mechanic: " + error.getMessage());
@@ -89,32 +101,32 @@ public final class CarServiceDemo {
         carService.registerClient(secondClient);
         carService.registerCar(secondCar);
 
-        RepairOrder busyOrder = carService.createOrder(secondCar.getVin(), OrderPriority.NORMAL);
+        RepairOrder busyOrder = orderService.createOrder(secondCar.getVin(), OrderPriority.NORMAL);
         RepairJob busyOrderJob = new RepairJob(
                 "Suspension repair",
                 new BigDecimal("200.00"),
                 new BigDecimal("150.00")
         );
-        busyOrder.addJob(busyOrderJob);
-        busyOrder.diagnose();
-        busyOrder.approve();
-        busyOrder.assignMechanic(mechanic);
-        busyOrder.startProgress();
+        orderService.addJob(busyOrder.getId(), busyOrderJob);
+        orderService.diagnose(busyOrder.getId());
+        orderService.approve(busyOrder.getId());
+        orderService.assignMechanic(busyOrder.getId(), mechanic);
+        orderService.startProgress(busyOrder.getId());
 
-        RepairOrder mechanicConflictOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        RepairOrder mechanicConflictOrder = orderService.createOrder(car.getVin(), OrderPriority.NORMAL);
         try {
-            mechanicConflictOrder.assignMechanic(mechanic);
+            orderService.assignMechanic(mechanicConflictOrder.getId(), mechanic);
             System.out.println("[ERROR] Busy mechanic was assigned unexpectedly");
         } catch (IllegalStateException error) {
             System.out.println("[EXPECTED ERROR] Assign busy mechanic: " + error.getMessage());
         }
-        busyOrder.completeJob(busyOrderJob);
-        busyOrder.complete();
+        orderService.completeJob(busyOrder.getId(), busyOrderJob);
+        orderService.complete(busyOrder.getId());
 
-        RepairOrder cancelledOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
-        cancelledOrder.cancel();
+        RepairOrder cancelledOrder = orderService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        orderService.cancel(cancelledOrder.getId());
         try {
-            cancelledOrder.addJob(new RepairJob(
+            orderService.addJob(cancelledOrder.getId(), new RepairJob(
                     "Post-cancellation inspection",
                     new BigDecimal("10.00"),
                     new BigDecimal("10.00")
@@ -125,7 +137,7 @@ public final class CarServiceDemo {
         }
 
         try {
-            urgentOrder.addJob(new RepairJob(
+            orderService.addJob(urgentOrder.getId(), new RepairJob(
                     "Post-completion inspection",
                     new BigDecimal("10.00"),
                     new BigDecimal("10.00")
@@ -135,9 +147,9 @@ public final class CarServiceDemo {
             System.out.println("[EXPECTED ERROR] Modify completed order: " + error.getMessage());
         }
 
-        RepairOrder illegalTransitionOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        RepairOrder illegalTransitionOrder = orderService.createOrder(car.getVin(), OrderPriority.NORMAL);
         try {
-            illegalTransitionOrder.complete();
+            orderService.complete(illegalTransitionOrder.getId());
             System.out.println("[ERROR] Illegal CREATED -> COMPLETED transition succeeded unexpectedly");
         } catch (IllegalStateException error) {
             System.out.println("[EXPECTED ERROR] Illegal status transition: " + error.getMessage());
@@ -174,25 +186,25 @@ public final class CarServiceDemo {
         carService.registerClient(acme);
         carService.registerCar(acmeCar);
 
-        RepairOrder acmeUrgentOrder = carService.createOrder(acmeCar.getVin(), OrderPriority.URGENT);
-        acmeUrgentOrder.addJob(new RepairJob(
+        RepairOrder acmeUrgentOrder = orderService.createOrder(acmeCar.getVin(), OrderPriority.URGENT);
+        orderService.addJob(acmeUrgentOrder.getId(), new RepairJob(
                 "Engine diagnostics",
                 new BigDecimal("35.00"),
                 new BigDecimal("80.00")
         ));
-        acmeUrgentOrder.addJob(new RepairJob(
+        orderService.addJob(acmeUrgentOrder.getId(), new RepairJob(
                 "Oil and filter replacement",
                 new BigDecimal("120.50"),
                 new BigDecimal("45.00")
         ));
 
-        RepairOrder acmeNormalOrder = carService.createOrder(acmeCar.getVin(), OrderPriority.NORMAL);
-        acmeNormalOrder.addJob(new RepairJob(
+        RepairOrder acmeNormalOrder = orderService.createOrder(acmeCar.getVin(), OrderPriority.NORMAL);
+        orderService.addJob(acmeNormalOrder.getId(), new RepairJob(
                 "Engine diagnostics",
                 new BigDecimal("35.00"),
                 new BigDecimal("80.00")
         ));
-        acmeNormalOrder.addJob(new RepairJob(
+        orderService.addJob(acmeNormalOrder.getId(), new RepairJob(
                 "Oil and filter replacement",
                 new BigDecimal("120.50"),
                 new BigDecimal("45.00")
@@ -201,11 +213,11 @@ public final class CarServiceDemo {
         System.out.println("[OK] Acme Logistics URGENT total without discount: "
                 + commercialPrice(acmeUrgentOrder, OrderPriority.URGENT, ClientDiscount.NONE));
         System.out.println("[OK] Acme Logistics URGENT total with discount: "
-                + commercialPrice(acmeUrgentOrder, OrderPriority.URGENT, acme.getDiscount()));
+                + orderService.calculateFinalPrice(acmeUrgentOrder.getId()));
         System.out.println("[OK] Acme Logistics NORMAL total without discount: "
                 + commercialPrice(acmeNormalOrder, OrderPriority.NORMAL, ClientDiscount.NONE));
         System.out.println("[OK] Acme Logistics NORMAL total with discount: "
-                + commercialPrice(acmeNormalOrder, OrderPriority.NORMAL, acme.getDiscount()));
+                + orderService.calculateFinalPrice(acmeNormalOrder.getId()));
 
         try {
             new ClientDiscount(new BigDecimal("120"), BigDecimal.ZERO);
