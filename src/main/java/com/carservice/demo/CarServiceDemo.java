@@ -6,11 +6,19 @@ import com.carservice.domain.Client;
 import com.carservice.domain.ClientDiscount;
 import com.carservice.domain.CorporateClient;
 import com.carservice.domain.Mechanic;
-import com.carservice.domain.Order;
 import com.carservice.domain.RepairJob;
+import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
+import com.carservice.pricing.ClientDiscountRule;
+import com.carservice.pricing.PriceBreakdown;
+import com.carservice.pricing.PriceCalculator;
+import com.carservice.pricing.PricingContext;
+import com.carservice.pricing.PricingRule;
+import com.carservice.pricing.UrgentSurchargeRule;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
 
 public final class CarServiceDemo {
 
@@ -26,7 +34,7 @@ public final class CarServiceDemo {
         carService.registerMechanic(mechanic);
         System.out.println("[OK] Registered client, car, and mechanic");
 
-        Order urgentOrder = carService.createOrder(car.getVin(), OrderPriority.URGENT);
+        RepairOrder urgentOrder = carService.createOrder(car.getVin(), OrderPriority.URGENT);
         RepairJob diagnostics = new RepairJob(
                 "Engine diagnostics",
                 new BigDecimal("35.00"),
@@ -52,7 +60,7 @@ public final class CarServiceDemo {
                 + " state: CREATED -> DIAGNOSED -> APPROVED -> IN_PROGRESS -> COMPLETED");
         printCostBreakdown(urgentOrder, diagnostics, oilService);
 
-        Order emptyOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        RepairOrder emptyOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
         emptyOrder.diagnose();
         try {
             emptyOrder.approve();
@@ -61,7 +69,7 @@ public final class CarServiceDemo {
             System.out.println("[EXPECTED ERROR] Approve order with no jobs: " + error.getMessage());
         }
 
-        Order noMechanicOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        RepairOrder noMechanicOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
         noMechanicOrder.addJob(new RepairJob(
                 "Brake inspection",
                 new BigDecimal("0.00"),
@@ -81,7 +89,7 @@ public final class CarServiceDemo {
         carService.registerClient(secondClient);
         carService.registerCar(secondCar);
 
-        Order busyOrder = carService.createOrder(secondCar.getVin(), OrderPriority.NORMAL);
+        RepairOrder busyOrder = carService.createOrder(secondCar.getVin(), OrderPriority.NORMAL);
         RepairJob busyOrderJob = new RepairJob(
                 "Suspension repair",
                 new BigDecimal("200.00"),
@@ -93,7 +101,7 @@ public final class CarServiceDemo {
         busyOrder.assignMechanic(mechanic);
         busyOrder.startProgress();
 
-        Order mechanicConflictOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        RepairOrder mechanicConflictOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
         try {
             mechanicConflictOrder.assignMechanic(mechanic);
             System.out.println("[ERROR] Busy mechanic was assigned unexpectedly");
@@ -103,7 +111,7 @@ public final class CarServiceDemo {
         busyOrder.completeJob(busyOrderJob);
         busyOrder.complete();
 
-        Order cancelledOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        RepairOrder cancelledOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
         cancelledOrder.cancel();
         try {
             cancelledOrder.addJob(new RepairJob(
@@ -127,7 +135,7 @@ public final class CarServiceDemo {
             System.out.println("[EXPECTED ERROR] Modify completed order: " + error.getMessage());
         }
 
-        Order illegalTransitionOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
+        RepairOrder illegalTransitionOrder = carService.createOrder(car.getVin(), OrderPriority.NORMAL);
         try {
             illegalTransitionOrder.complete();
             System.out.println("[ERROR] Illegal CREATED -> COMPLETED transition succeeded unexpectedly");
@@ -166,7 +174,7 @@ public final class CarServiceDemo {
         carService.registerClient(acme);
         carService.registerCar(acmeCar);
 
-        Order acmeUrgentOrder = carService.createOrder(acmeCar.getVin(), OrderPriority.URGENT);
+        RepairOrder acmeUrgentOrder = carService.createOrder(acmeCar.getVin(), OrderPriority.URGENT);
         acmeUrgentOrder.addJob(new RepairJob(
                 "Engine diagnostics",
                 new BigDecimal("35.00"),
@@ -178,7 +186,7 @@ public final class CarServiceDemo {
                 new BigDecimal("45.00")
         ));
 
-        Order acmeNormalOrder = carService.createOrder(acmeCar.getVin(), OrderPriority.NORMAL);
+        RepairOrder acmeNormalOrder = carService.createOrder(acmeCar.getVin(), OrderPriority.NORMAL);
         acmeNormalOrder.addJob(new RepairJob(
                 "Engine diagnostics",
                 new BigDecimal("35.00"),
@@ -191,13 +199,13 @@ public final class CarServiceDemo {
         ));
 
         System.out.println("[OK] Acme Logistics URGENT total without discount: "
-                + acmeUrgentOrder.calculateTotalWithoutDiscount());
+                + commercialPrice(acmeUrgentOrder, OrderPriority.URGENT, ClientDiscount.NONE));
         System.out.println("[OK] Acme Logistics URGENT total with discount: "
-                + acmeUrgentOrder.calculateTotal());
+                + commercialPrice(acmeUrgentOrder, OrderPriority.URGENT, acme.getDiscount()));
         System.out.println("[OK] Acme Logistics NORMAL total without discount: "
-                + acmeNormalOrder.calculateTotalWithoutDiscount());
+                + commercialPrice(acmeNormalOrder, OrderPriority.NORMAL, ClientDiscount.NONE));
         System.out.println("[OK] Acme Logistics NORMAL total with discount: "
-                + acmeNormalOrder.calculateTotal());
+                + commercialPrice(acmeNormalOrder, OrderPriority.NORMAL, acme.getDiscount()));
 
         try {
             new ClientDiscount(new BigDecimal("120"), BigDecimal.ZERO);
@@ -227,7 +235,7 @@ public final class CarServiceDemo {
     }
 
     private static void printCostBreakdown(
-            Order order,
+            RepairOrder order,
             RepairJob diagnostics,
             RepairJob oilService
     ) {
@@ -238,7 +246,7 @@ public final class CarServiceDemo {
     }
 
     private static void printPriorityBreakdown(
-            Order order,
+            RepairOrder order,
             OrderPriority priority,
             RepairJob diagnostics,
             RepairJob oilService
@@ -247,14 +255,50 @@ public final class CarServiceDemo {
                 + (priority == OrderPriority.URGENT ? " (+20% on labor)" : "") + ":");
         printJobCost(diagnostics, priority, "Diagnostics");
         printJobCost(oilService, priority, "Oil service");
-        System.out.println("   Total (" + priority + "): " + order.calculateTotalFor(priority));
+        System.out.println("   Total (" + priority + "): "
+                + commercialPrice(order, priority, ClientDiscount.NONE));
     }
 
     private static void printJobCost(RepairJob job, OrderPriority priority, String label) {
         String laborLabel = priority == OrderPriority.URGENT ? "urgent labor" : "labor";
+        BigDecimal subtotal = commercialPrice(
+                new PriceBreakdown(job.getPartsCost(), job.getLaborCost()),
+                priority,
+                ClientDiscount.NONE
+        );
+        BigDecimal labor = priority == OrderPriority.URGENT
+                ? job.getLaborCost().multiply(new BigDecimal("1.20")).setScale(2, RoundingMode.HALF_UP)
+                : job.getLaborCost();
         System.out.println("   " + label
                 + ": parts=" + job.getPartsCost()
-                + ", " + laborLabel + "=" + job.calculateLaborCost(priority)
-                + " (subtotal: " + job.calculateCost(priority) + ")");
+                + ", " + laborLabel + "=" + labor
+                + " (subtotal: " + subtotal + ")");
+    }
+
+    private static BigDecimal commercialPrice(
+            RepairOrder order,
+            OrderPriority priority,
+            ClientDiscount discount
+    ) {
+        return commercialPrice(
+                new PriceBreakdown(order.calculatePartsSubtotal(), order.calculateLaborSubtotal()),
+                priority,
+                discount
+        );
+    }
+
+    private static BigDecimal commercialPrice(
+            PriceBreakdown base,
+            OrderPriority priority,
+            ClientDiscount discount
+    ) {
+        PricingContext context = new PricingContext(
+                priority == OrderPriority.URGENT,
+                discount.getLaborPercent(),
+                discount.getPartsPercent()
+        );
+        List<PricingRule> rules = List.of(new UrgentSurchargeRule(), new ClientDiscountRule());
+        return new PriceCalculator(rules, new BigDecimal("0.00"))
+                .calculate(base, context);
     }
 }

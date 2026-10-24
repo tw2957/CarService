@@ -16,7 +16,7 @@ public final class CarService {
     private final List<Client> clients = new ArrayList<>();
     private final Map<String, Car> cars = new LinkedHashMap<>();
     private final List<Mechanic> mechanics = new ArrayList<>();
-    private final List<Order> orders = new ArrayList<>();
+    private final List<RepairOrder> orders = new ArrayList<>();
     private final AtomicLong nextOrderId = new AtomicLong(1);
 
     public void registerClient(Client client) {
@@ -51,7 +51,7 @@ public final class CarService {
         mechanics.add(registeredMechanic);
     }
 
-    public Order createOrder(String vin, OrderPriority priority) {
+    public RepairOrder createOrder(String vin, OrderPriority priority) {
         String normalizedVin = normalizeVin(vin);
         Car car = cars.get(normalizedVin);
         if (car == null) {
@@ -61,12 +61,12 @@ public final class CarService {
             throw new IllegalArgumentException("Order priority must not be null");
         }
 
-        Order order = new Order(nextOrderId.getAndIncrement(), car, priority);
+        RepairOrder order = new RepairOrder(nextOrderId.getAndIncrement(), car, priority);
         orders.add(order);
         return order;
     }
 
-    public Optional<Order> findOrderById(Long id) {
+    public Optional<RepairOrder> findOrderById(Long id) {
         if (id == null) {
             return Optional.empty();
         }
@@ -94,7 +94,7 @@ public final class CarService {
         return Collections.unmodifiableList(mechanics);
     }
 
-    public List<Order> getOrders() {
+    public List<RepairOrder> getOrders() {
         return Collections.unmodifiableList(orders);
     }
 
