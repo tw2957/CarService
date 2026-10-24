@@ -244,7 +244,13 @@ public final class CarServiceDemo {
         }
 
         try {
-            context.orderService().createOrder("   ", OrderPriority.NORMAL);
+            new Car(
+                    " ",
+                    "Volkswagen",
+                    "Golf",
+                    2020,
+                    context.client()
+            );
             System.out.println("[ERROR] Blank VIN was accepted unexpectedly");
         } catch (RuntimeException error) {
             System.out.println("[EXPECTED ERROR] Blank VIN: " + error.getMessage());
