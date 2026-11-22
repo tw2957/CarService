@@ -16,12 +16,16 @@ import com.carservice.pricing.PricingRule;
 import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
 import com.carservice.repository.memory.InMemoryRepairOrderRepository;
+import com.carservice.repository.memory.InMemoryClientRepository;
+import com.carservice.repository.memory.InMemoryCarRepository;
+import com.carservice.repository.memory.InMemoryMechanicRepository;
 import com.carservice.service.CarService;
 import com.carservice.service.OrderNotFoundException;
 import com.carservice.service.RepairOrderService;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.time.Clock;
 
 public final class CarServiceDemo {
 
@@ -47,7 +51,10 @@ public final class CarServiceDemo {
     }
 
     private static DemoContext createContext() {
-        CarService carService = new CarService();
+        InMemoryClientRepository clientRepository = new InMemoryClientRepository();
+        InMemoryCarRepository carRepository = new InMemoryCarRepository();
+        InMemoryMechanicRepository mechanicRepository = new InMemoryMechanicRepository();
+        CarService carService = new CarService(clientRepository, carRepository, mechanicRepository);
         PricingRuleEngine priceCalculator = new PricingRuleEngine(
                 List.of(new UrgentSurchargeRule(), new ClientDiscountRule()),
                 new BigDecimal("50.00")
@@ -55,7 +62,9 @@ public final class CarServiceDemo {
         RepairOrderService orderService = new RepairOrderService(
                 new InMemoryRepairOrderRepository(),
                 carService,
-                priceCalculator
+                priceCalculator,
+                mechanicRepository,
+                Clock.systemUTC()
         );
         return new DemoContext(carService, orderService);
     }
@@ -167,7 +176,7 @@ public final class CarServiceDemo {
 
         RepairOrder conflictingOrder = createOrder(context, OrderPriority.NORMAL);
         try {
-            context.orderService().assignMechanic(conflictingOrder.getId(), context.mechanic());
+            context.orderService().assignMechanic(conflictingOrder.getId(), context.mechanic().getId());
             System.out.println("[ERROR] Busy mechanic was assigned unexpectedly");
         } catch (RuntimeException error) {
             printExpectedErrorAndStatus(context, conflictingOrder, error);
@@ -414,7 +423,7 @@ public final class CarServiceDemo {
             RepairOrder order,
             Mechanic mechanic
     ) {
-        printStatus("assign mechanic", service.assignMechanic(order.getId(), mechanic));
+        printStatus("assign mechanic", service.assignMechanic(order.getId(), mechanic.getId()));
     }
 
     private static void startProgress(RepairOrderService service, RepairOrder order) {

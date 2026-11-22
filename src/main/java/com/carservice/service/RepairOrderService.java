@@ -11,24 +11,35 @@ import com.carservice.pricing.PriceBreakdown;
 import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.repository.RepairOrderRepository;
+import com.carservice.repository.MechanicRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 
-public final class RepairOrderService {
+@Service
+public class RepairOrderService {
     private final RepairOrderRepository repository;
     private final CarService carService;
     private final PricingRuleEngine priceCalculator;
+    private final MechanicRepository mechanicRepository;
+    private final Clock clock;
 
     public RepairOrderService(
             RepairOrderRepository repository,
             CarService carService,
-            PricingRuleEngine priceCalculator
+            PricingRuleEngine priceCalculator,
+            MechanicRepository mechanicRepository,
+            Clock clock
     ) {
         this.repository = requireNonNull(repository, "Repair order repository");
         this.carService = requireNonNull(carService, "Car service");
         this.priceCalculator = requireNonNull(priceCalculator, "Price calculator");
+        this.mechanicRepository = requireNonNull(mechanicRepository, "Mechanic repository");
+        this.clock = requireNonNull(clock, "Clock");
     }
 
     public RepairOrder createOrder(String vin, OrderPriority priority) {
@@ -37,7 +48,7 @@ public final class RepairOrderService {
         if (registeredCar.isEmpty()) {
             throw new IllegalArgumentException("No registered car found for VIN '" + vin + "'");
         }
-        RepairOrder order = new RepairOrder(repository.nextId(), registeredCar.get(), priority);
+        RepairOrder order = new RepairOrder(registeredCar.get(), priority);
         return repository.save(order);
     }
 
@@ -77,8 +88,10 @@ public final class RepairOrderService {
         return repository.save(order);
     }
 
-    public RepairOrder assignMechanic(long orderId, Mechanic mechanic) {
+    public RepairOrder assignMechanic(long orderId, long mechanicId) {
         RepairOrder order = getOrder(orderId);
+        Mechanic mechanic = mechanicRepository.findById(mechanicId)
+                .orElseThrow(() -> new MechanicNotFoundException(mechanicId));
         order.assignMechanic(mechanic);
         return repository.save(order);
     }
@@ -91,13 +104,22 @@ public final class RepairOrderService {
 
     public RepairOrder completeJob(long orderId, long jobId) {
         RepairOrder order = getOrder(orderId);
+        if (order.getStatus() != OrderStatus.IN_PROGRESS) {
+            order.completeJob(jobId);
+            return repository.save(order);
+        }
+        if (order.getJobs().stream().noneMatch(job -> job.getId() != null && job.getId() == jobId)) {
+            throw new RepairJobNotFoundException(jobId);
+        }
         order.completeJob(jobId);
         return repository.save(order);
     }
 
+    @Transactional
     public RepairOrder complete(long orderId) {
         RepairOrder order = getOrder(orderId);
-        order.complete();
+        BigDecimal finalPrice = calculateFinalPrice(orderId);
+        order.complete(finalPrice, clock.instant());
         return repository.save(order);
     }
 

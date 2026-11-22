@@ -12,6 +12,8 @@ import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
 import com.carservice.repository.RepairOrderRepository;
 import com.carservice.repository.memory.InMemoryRepairOrderRepository;
+import com.carservice.repository.memory.InMemoryMechanicRepository;
+import com.carservice.repository.MechanicRepository;
 import com.carservice.service.CarService;
 import com.carservice.service.OrderNotFoundException;
 import com.carservice.service.RepairOrderService;
@@ -27,6 +29,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -66,11 +69,15 @@ class RepairOrderServiceTest {
 
         private CarService carService;
         private RepairOrderService service;
+        private MechanicRepository mechanicRepository;
 
         @BeforeEach
         void setUp() {
             carService = new CarService();
-            service = new RepairOrderService(repository, carService, calculator("0.00"));
+            mechanicRepository = new InMemoryMechanicRepository();
+            service = new RepairOrderService(
+                    repository, carService, calculator("0.00"), mechanicRepository, Clock.systemUTC()
+            );
         }
 
         @Test
@@ -80,7 +87,6 @@ class RepairOrderServiceTest {
             Car car = TestFixtures.car(client);
             carService.registerClient(client);
             carService.registerCar(car);
-            when(repository.nextId()).thenReturn(41L);
             when(repository.save(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -88,8 +94,7 @@ class RepairOrderServiceTest {
             RepairOrder result = service.createOrder(car.getVin(), OrderPriority.NORMAL);
 
             // Then
-            assertEquals(41L, result.getId());
-            verify(repository).nextId();
+            assertNull(result.getId());
             verify(repository).save(result);
         }
 
@@ -262,7 +267,7 @@ class RepairOrderServiceTest {
         fixture.service.addJob(order.getId(), job);
         fixture.service.diagnose(order.getId());
         fixture.service.approve(order.getId());
-        fixture.service.assignMechanic(order.getId(), fixture.mechanic);
+        fixture.service.assignMechanic(order.getId(), fixture.mechanic.getId());
 
         // When
         fixture.service.startProgress(order.getId());
@@ -281,7 +286,7 @@ class RepairOrderServiceTest {
         RepairOrder order = fixture.createOrder(OrderPriority.NORMAL);
 
         // When
-        fixture.service.assignMechanic(order.getId(), fixture.mechanic);
+        fixture.service.assignMechanic(order.getId(), fixture.mechanic.getId());
 
         // Then
         assertSame(fixture.mechanic, fixture.service.getOrder(order.getId()).getMechanic());
@@ -307,18 +312,18 @@ class RepairOrderServiceTest {
         Mechanic busyMechanic = new Mechanic(2L, "Busy Mechanic", "Diagnostics");
         fixture.carService.registerMechanic(busyMechanic);
         RepairOrder order = fixture.createOrder(OrderPriority.NORMAL);
-        fixture.service.assignMechanic(order.getId(), fixture.mechanic);
+        fixture.service.assignMechanic(order.getId(), fixture.mechanic.getId());
         RepairOrder otherOrder = fixture.createOrder(OrderPriority.NORMAL);
         fixture.service.addJob(otherOrder.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.TEN));
         fixture.service.diagnose(otherOrder.getId());
         fixture.service.approve(otherOrder.getId());
-        fixture.service.assignMechanic(otherOrder.getId(), busyMechanic);
+        fixture.service.assignMechanic(otherOrder.getId(), busyMechanic.getId());
         fixture.service.startProgress(otherOrder.getId());
 
         // When
         assertThrows(
                 IllegalStateException.class,
-                () -> fixture.service.assignMechanic(order.getId(), busyMechanic)
+                () -> fixture.service.assignMechanic(order.getId(), busyMechanic.getId())
         );
 
         // Then
@@ -399,7 +404,7 @@ class RepairOrderServiceTest {
         fixture.service.addJob(second.getId(), TestFixtures.job(BigDecimal.ZERO, new BigDecimal("10.00")));
         fixture.service.diagnose(second.getId());
         fixture.service.approve(second.getId());
-        fixture.service.assignMechanic(second.getId(), fixture.mechanic);
+        fixture.service.assignMechanic(second.getId(), fixture.mechanic.getId());
 
         // When
         fixture.service.startProgress(first.getId());
@@ -522,12 +527,21 @@ class RepairOrderServiceTest {
     }
 
     private static final class RealServiceFixture {
-        private final CarService carService = new CarService();
+        private final InMemoryMechanicRepository mechanicRepository = new InMemoryMechanicRepository();
+        private final com.carservice.repository.memory.InMemoryClientRepository clientRepository =
+                new com.carservice.repository.memory.InMemoryClientRepository();
+        private final com.carservice.repository.memory.InMemoryCarRepository carRepository =
+                new com.carservice.repository.memory.InMemoryCarRepository();
+        private final CarService carService = new CarService(
+                clientRepository, carRepository, mechanicRepository
+        );
         private final InMemoryRepairOrderRepository repository = new InMemoryRepairOrderRepository();
         private final RepairOrderService service = new RepairOrderService(
                 repository,
                 carService,
-                calculator("50.00")
+                calculator("50.00"),
+                mechanicRepository,
+                Clock.systemUTC()
         );
         private final Client client = TestFixtures.client();
         private final Car car = TestFixtures.car(client);
@@ -568,14 +582,14 @@ class RepairOrderServiceTest {
                     service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.ZERO));
                     service.diagnose(order.getId());
                     service.approve(order.getId());
-                    service.assignMechanic(order.getId(), mechanic);
+                    service.assignMechanic(order.getId(), mechanic.getId());
                     service.startProgress(order.getId());
                 }
                 case COMPLETED -> {
                     service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.ZERO));
                     service.diagnose(order.getId());
                     service.approve(order.getId());
-                    service.assignMechanic(order.getId(), mechanic);
+                    service.assignMechanic(order.getId(), mechanic.getId());
                     service.startProgress(order.getId());
                     RepairJob job = service.getOrder(order.getId()).getJobs().get(0);
                     service.completeJob(order.getId(), job.getId());
@@ -588,7 +602,7 @@ class RepairOrderServiceTest {
 
         private void prepareForOperation(RepairOrder order, Operation operation) {
             if (order.getStatus() == OrderStatus.APPROVED && operation == Operation.START) {
-                service.assignMechanic(order.getId(), mechanic);
+                service.assignMechanic(order.getId(), mechanic.getId());
             }
             if (order.getStatus() == OrderStatus.IN_PROGRESS && operation == Operation.COMPLETE) {
                 service.completeJob(order.getId(), order.getJobs().get(0).getId());
@@ -610,7 +624,7 @@ class RepairOrderServiceTest {
             service.addJob(order.getId(), TestFixtures.job(BigDecimal.ZERO, BigDecimal.TEN));
             service.diagnose(order.getId());
             service.approve(order.getId());
-            service.assignMechanic(order.getId(), mechanic);
+            service.assignMechanic(order.getId(), mechanic.getId());
             return service.getOrder(order.getId());
         }
 
@@ -626,7 +640,7 @@ class RepairOrderServiceTest {
         private void invokeModification(RepairOrder order, Modification modification, RepairJob job) {
             switch (modification) {
                 case ADD_JOB -> service.addJob(order.getId(), job);
-                case ASSIGN_MECHANIC -> service.assignMechanic(order.getId(), mechanic);
+                case ASSIGN_MECHANIC -> service.assignMechanic(order.getId(), mechanic.getId());
                 case COMPLETE_JOB -> service.completeJob(order.getId(), job.getId());
                 case CANCEL -> service.cancel(order.getId());
             }

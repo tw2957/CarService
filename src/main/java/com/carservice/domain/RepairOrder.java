@@ -64,8 +64,27 @@ public class RepairOrder {
         this.createdAt = Instant.now();
     }
 
+    public RepairOrder(Car car, OrderPriority priority) {
+        requirePriority(priority);
+        this.car = requireCar(car);
+        this.priority = priority;
+        this.status = OrderStatus.CREATED;
+        this.jobs = new ArrayList<>();
+        this.createdAt = Instant.now();
+    }
+
     public Long getId() {
         return id;
+    }
+
+    public void assignId(Long id) {
+        if (id == null || id <= 0) {
+            throw new IllegalArgumentException("Order id must be positive");
+        }
+        if (this.id != null) {
+            throw new IllegalStateException("Order id is already assigned");
+        }
+        this.id = id;
     }
 
     public Car getCar() {
@@ -191,6 +210,14 @@ public class RepairOrder {
         }
         complete();
         this.finalPrice = finalPrice.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    public void complete(BigDecimal finalPrice, Instant completedAt) {
+        if (completedAt == null) {
+            throw new IllegalArgumentException("Completion time must not be null");
+        }
+        complete(finalPrice);
+        this.completedAt = completedAt;
     }
 
     public void cancel() {

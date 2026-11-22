@@ -17,7 +17,7 @@ public class Mechanic {
     private String name;
     @Column(name = "specialization", nullable = false)
     private String specialization;
-    @Transient
+    @OneToMany(mappedBy = "mechanic", fetch = FetchType.LAZY)
     private List<RepairOrder> assignedOrders = new ArrayList<>();
 
     protected Mechanic() {

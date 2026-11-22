@@ -15,11 +15,13 @@ import java.util.Optional;
  * {@code findByStatus(null)} throws {@link IllegalArgumentException}.</p>
  */
 public interface RepairOrderRepository {
-    long nextId();
+    default long nextId() {
+        throw new UnsupportedOperationException("Database-generated identities do not expose nextId");
+    }
 
     RepairOrder save(RepairOrder order);
 
-    Optional<RepairOrder> findById(long id);
+    Optional<RepairOrder> findById(Long id);
 
     List<RepairOrder> findAll();
 

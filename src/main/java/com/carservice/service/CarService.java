@@ -3,69 +3,90 @@ package com.carservice.service;
 import com.carservice.domain.Car;
 import com.carservice.domain.Client;
 import com.carservice.domain.Mechanic;
+import com.carservice.repository.ClientRepository;
+import com.carservice.repository.CarRepository;
+import com.carservice.repository.MechanicRepository;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
-public final class CarService {
-    private final List<Client> clients = new ArrayList<>();
-    private final Map<String, Car> cars = new HashMap<>();
-    private final List<Mechanic> mechanics = new ArrayList<>();
+public class CarService {
+    private final ClientRepository clientRepository;
+    private final CarRepository carRepository;
+    private final MechanicRepository mechanicRepository;
+
+    public CarService(
+            ClientRepository clientRepository,
+            CarRepository carRepository,
+            MechanicRepository mechanicRepository
+    ) {
+        this.clientRepository = requireNonNull(clientRepository, "Client repository");
+        this.carRepository = requireNonNull(carRepository, "Car repository");
+        this.mechanicRepository = requireNonNull(mechanicRepository, "Mechanic repository");
+    }
+
+    public CarService() {
+        this(
+                new com.carservice.repository.memory.InMemoryClientRepository(),
+                new com.carservice.repository.memory.InMemoryCarRepository(),
+                new com.carservice.repository.memory.InMemoryMechanicRepository()
+        );
+    }
 
     public void registerClient(Client client) {
         Client registeredClient = requireNonNull(client, "Client");
-        if (clients.stream().anyMatch(existingClient -> existingClient.getId() == registeredClient.getId())) {
+        if (clientRepository.findById(registeredClient.getId()).isPresent()) {
             throw new IllegalArgumentException(
                     "A client with id " + registeredClient.getId() + " is already registered");
         }
-        clients.add(registeredClient);
+        clientRepository.save(registeredClient);
     }
 
     public void registerCar(Car car) {
         Car registeredCar = requireNonNull(car, "Car");
         String vin = registeredCar.getVin();
-        if (cars.containsKey(vin)) {
+        if (carRepository.findByVin(vin).isPresent()) {
             throw new IllegalArgumentException("A car with VIN '" + vin + "' is already registered");
         }
-        if (!clients.contains(registeredCar.getOwner())) {
+        if (clientRepository.findById(registeredCar.getOwner().getId()).isEmpty()) {
             throw new IllegalArgumentException(
                     "Car owner with id " + registeredCar.getOwner().getId() + " must be registered first");
         }
-        cars.put(vin, registeredCar);
+        carRepository.save(registeredCar);
     }
 
     public void registerMechanic(Mechanic mechanic) {
         Mechanic registeredMechanic = requireNonNull(mechanic, "Mechanic");
-        if (mechanics.stream().anyMatch(
-                existingMechanic -> existingMechanic.getId() == registeredMechanic.getId())) {
+        if (mechanicRepository.findById(registeredMechanic.getId()).isPresent()) {
             throw new IllegalArgumentException(
                     "A mechanic with id " + registeredMechanic.getId() + " is already registered");
         }
-        mechanics.add(registeredMechanic);
+        mechanicRepository.save(registeredMechanic);
     }
 
     public Optional<Car> findCarByVin(String vin) {
         if (vin == null || vin.isBlank()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(cars.get(vin.trim().toUpperCase(Locale.ROOT)));
+        return carRepository.findByVin(vin.trim().toUpperCase(Locale.ROOT));
     }
 
     public List<Client> getClients() {
-        return Collections.unmodifiableList(clients);
+        return Collections.unmodifiableList(clientRepository.findAll());
     }
 
     public Map<String, Car> getCars() {
+        Map<String, Car> cars = carRepository.findAll().stream()
+                .collect(Collectors.toMap(Car::getVin, car -> car));
         return Collections.unmodifiableMap(cars);
     }
 
     public List<Mechanic> getMechanics() {
-        return Collections.unmodifiableList(mechanics);
+        return Collections.unmodifiableList(mechanicRepository.findAll());
     }
 
     private static <T> T requireNonNull(T value, String fieldName) {

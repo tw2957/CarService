@@ -25,12 +25,15 @@ public final class InMemoryRepairOrderRepository implements RepairOrderRepositor
         if (order == null) {
             throw new IllegalArgumentException("Repair order must not be null");
         }
+        if (order.getId() == null) {
+            order.assignId(nextId());
+        }
         orders.put(order.getId(), order);
         return order;
     }
 
     @Override
-    public Optional<RepairOrder> findById(long id) {
+    public Optional<RepairOrder> findById(Long id) {
         return Optional.ofNullable(orders.get(id));
     }
 
