@@ -8,26 +8,30 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 
-public final class RepairOrder {
+public class RepairOrder {
     private static final int MONEY_SCALE = 2;
 
-    private final Long id;
-    private final Car car;
-    private final OrderPriority priority;
-    private final List<RepairJob> jobs;
+    private Long id;
+    private Car car;
+    private OrderPriority priority;
+    private List<RepairJob> jobs;
     private OrderStatus status;
     private Mechanic mechanic;
 
+    protected RepairOrder() {
+        this.jobs = new ArrayList<>();
+    }
+
     public RepairOrder(Long id, Car car, OrderPriority priority) {
+        requirePriority(priority);
         if (id == null || id <= 0) {
             throw new IllegalArgumentException("Order id must be positive");
         }
 
         this.id = id;
-        this.car = Objects.requireNonNull(car, "Order car must not be null");
-        this.priority = Objects.requireNonNull(priority, "Order priority must not be null");
+        this.car = requireCar(car);
+        this.priority = priority;
         this.status = OrderStatus.CREATED;
         this.jobs = new ArrayList<>();
     }
@@ -48,9 +52,7 @@ public final class RepairOrder {
         return status;
     }
 
-    public Mechanic getMechanic() {
-        return mechanic;
-    }
+    public Mechanic getMechanic() { return mechanic; }
 
     public List<RepairJob> getJobs() {
         return Collections.unmodifiableList(jobs);
@@ -64,7 +66,11 @@ public final class RepairOrder {
         if (job == null) {
             throw new IllegalArgumentException("Repair job must not be null");
         }
-        if (jobs.stream().anyMatch(existingJob -> existingJob == job)) {
+        if (job.getId() == null) {
+            throw new IllegalArgumentException("Repair job id must not be null");
+        }
+        if (jobs.stream().anyMatch(existingJob -> existingJob.getId() != null
+                && existingJob.getId().equals(job.getId()))) {
             throw new IllegalArgumentException("Repair job is already part of this order");
         }
         jobs.add(job);
@@ -92,7 +98,10 @@ public final class RepairOrder {
             throw new IllegalStateException(
                     "A mechanic can only be assigned to a created, diagnosed, or approved order");
         }
-        Mechanic candidate = Objects.requireNonNull(mechanic, "Mechanic must not be null");
+        if (mechanic == null) {
+            throw new IllegalArgumentException("Mechanic must not be null");
+        }
+        Mechanic candidate = mechanic;
         if (candidate.isBusy()) {
             throw new IllegalStateException("Mechanic is already busy");
         }
@@ -104,18 +113,22 @@ public final class RepairOrder {
         if (mechanic == null) {
             throw new IllegalStateException("An order must have an assigned mechanic before starting");
         }
-        mechanic.occupy();
+        if (mechanic.isBusy()) {
+            throw new IllegalStateException("Mechanic is already busy");
+        }
+        mechanic.assignOrder(this);
         status = OrderStatus.IN_PROGRESS;
     }
 
-    public void completeJob(RepairJob job) {
+    public void completeJob(Long jobId) {
         requireStatus(OrderStatus.IN_PROGRESS, "A repair job can only be completed for an in-progress order");
-        if (job == null) {
-            throw new IllegalArgumentException("Repair job must not be null");
+        if (jobId == null) {
+            throw new IllegalArgumentException("Repair job id must not be null");
         }
-        if (jobs.stream().noneMatch(existingJob -> existingJob == job)) {
-            throw new IllegalArgumentException("Repair job does not belong to this order");
-        }
+        RepairJob job = jobs.stream()
+                .filter(existingJob -> existingJob.getId().equals(jobId))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Repair job does not belong to this order"));
         job.markAsCompleted();
     }
 
@@ -124,7 +137,6 @@ public final class RepairOrder {
         if (jobs.stream().anyMatch(job -> !job.isCompleted())) {
             throw new IllegalStateException("All repair jobs must be completed first");
         }
-        mechanic.release();
         status = OrderStatus.COMPLETED;
     }
 
@@ -167,5 +179,19 @@ public final class RepairOrder {
         if (status != expected) {
             throw new IllegalStateException(message);
         }
+    }
+
+    private static Car requireCar(Car value) {
+        if (value == null) {
+            throw new IllegalArgumentException("Order car must not be null");
+        }
+        return value;
+    }
+
+    public static OrderPriority requirePriority(OrderPriority value) {
+        if (value == null) {
+            throw new IllegalArgumentException("Order priority must not be null");
+        }
+        return value;
     }
 }

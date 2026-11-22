@@ -210,11 +210,7 @@ public final class CarServiceDemo {
         }
 
         try {
-            context.orderService().completeJob(order.getId(), new RepairJob(
-                    "Cancelled order job",
-                    new BigDecimal("10.00"),
-                    new BigDecimal("10.00")
-            ));
+            context.orderService().completeJob(order.getId(), 999L);
             System.out.println("[ERROR] Cancelled order job was completed unexpectedly");
         } catch (RuntimeException error) {
             printExpectedErrorAndStatus(context, order, error);
@@ -430,7 +426,7 @@ public final class CarServiceDemo {
             RepairOrder order,
             RepairJob job
     ) {
-        printStatus("complete job", service.completeJob(order.getId(), job));
+        printStatus("complete job", service.completeJob(order.getId(), job.getId()));
     }
 
     private static void complete(RepairOrderService service, RepairOrder order) {

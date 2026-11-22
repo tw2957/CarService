@@ -1,8 +1,11 @@
 package com.carservice.domain;
 
 public class CorporateClient extends Client {
-    private final String companyName;
-    private final ClientDiscount discount;
+    private String companyName;
+    private ClientDiscount discount;
+
+    protected CorporateClient() {
+    }
 
     public CorporateClient(
             long id,

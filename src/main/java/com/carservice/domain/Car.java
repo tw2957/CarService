@@ -1,14 +1,16 @@
 package com.carservice.domain;
 
-import java.util.Objects;
 import java.util.Locale;
 
 public class Car {
-    private final String vin;
-    private final String brand;
-    private final String model;
-    private final int year;
+    private String vin;
+    private String brand;
+    private String model;
+    private int year;
     private Client owner;
+
+    protected Car() {
+    }
 
     public Car(String vin, String brand, String model, int year, Client owner) {
         this.vin = requireVin(vin);
@@ -18,7 +20,7 @@ public class Car {
             throw new IllegalArgumentException("Car year must be between 1886 and the current year");
         }
         this.year = year;
-        this.owner = Objects.requireNonNull(owner, "Car owner must not be null");
+        this.owner = requireOwner(owner);
     }
 
     public String getVin() {
@@ -70,6 +72,13 @@ public class Car {
 
     private static String requireVin(String value) {
         return requireNonBlank(value, "Car VIN").toUpperCase(Locale.ROOT);
+    }
+
+    private static Client requireOwner(Client value) {
+        if (value == null) {
+            throw new IllegalArgumentException("Car owner must not be null");
+        }
+        return value;
     }
 
     private static String requireNonBlank(String value, String fieldName) {

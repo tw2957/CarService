@@ -6,16 +6,15 @@ import com.carservice.domain.Mechanic;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Locale;
 
 public final class CarService {
     private final List<Client> clients = new ArrayList<>();
-    private final Map<String, Car> cars = new LinkedHashMap<>();
+    private final Map<String, Car> cars = new HashMap<>();
     private final List<Mechanic> mechanics = new ArrayList<>();
 
     public void registerClient(Client client) {
@@ -70,17 +69,10 @@ public final class CarService {
     }
 
     private static <T> T requireNonNull(T value, String fieldName) {
-        return Objects.requireNonNull(value, fieldName + " must not be null");
-    }
-
-    private static String requireNonBlank(String value, String fieldName) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException(fieldName + " must not be null or blank");
+        if (value == null) {
+            throw new IllegalArgumentException(fieldName + " must not be null");
         }
-        return value.trim();
+        return value;
     }
 
-    private static String normalizeVin(String value) {
-        return requireNonBlank(value, "VIN").toUpperCase(Locale.ROOT);
-    }
 }

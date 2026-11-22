@@ -7,12 +7,6 @@ public final class UrgentSurchargeRule implements PricingRule {
 
     @Override
     public PriceBreakdown apply(PriceBreakdown current, PricingContext context) {
-        if (current == null) {
-            throw new IllegalArgumentException("Current price breakdown must not be null");
-        }
-        if (context == null) {
-            throw new IllegalArgumentException("Pricing context must not be null");
-        }
         if (!context.urgent()) {
             return current;
         }

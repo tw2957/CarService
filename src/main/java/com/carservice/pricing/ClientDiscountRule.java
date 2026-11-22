@@ -8,13 +8,6 @@ public final class ClientDiscountRule implements PricingRule {
 
     @Override
     public PriceBreakdown apply(PriceBreakdown current, PricingContext context) {
-        if (current == null) {
-            throw new IllegalArgumentException("Current price breakdown must not be null");
-        }
-        if (context == null) {
-            throw new IllegalArgumentException("Pricing context must not be null");
-        }
-
         BigDecimal laborMultiplier = ONE_HUNDRED.subtract(context.laborDiscountPercent())
                 .divide(ONE_HUNDRED, 6, RoundingMode.HALF_UP);
         BigDecimal partsMultiplier = ONE_HUNDRED.subtract(context.partsDiscountPercent())

@@ -6,14 +6,13 @@ import com.carservice.domain.enums.OrderStatus;
 import com.carservice.repository.RepairOrderRepository;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 public final class InMemoryRepairOrderRepository implements RepairOrderRepository {
-    private final Map<Long, RepairOrder> orders = new LinkedHashMap<>();
+    private final Map<Long, RepairOrder> orders = new HashMap<>();
     private long sequence = 1;
 
     @Override
@@ -50,18 +49,4 @@ public final class InMemoryRepairOrderRepository implements RepairOrderRepositor
                 .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
     }
 
-    @Override
-    public List<RepairOrder> findByCarVin(String vin) {
-        String normalizedVin = normalizeVin(vin);
-        return orders.values().stream()
-                .filter(order -> normalizeVin(order.getCar().getVin()).equals(normalizedVin))
-                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
-    }
-
-    private static String normalizeVin(String vin) {
-        if (vin == null || vin.isBlank()) {
-            throw new IllegalArgumentException("VIN must not be null or blank");
-        }
-        return vin.trim().toUpperCase(Locale.ROOT);
-    }
 }

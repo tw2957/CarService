@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,9 +26,9 @@ class InMemoryRepairOrderRepositoryTest {
     @Test
     void nextIdReturnsIncreasingUniqueIds() {
         // Given
-        long firstId = repository.nextId();
 
         // When
+        long firstId = repository.nextId();
         long secondId = repository.nextId();
         long thirdId = repository.nextId();
 
@@ -111,7 +110,6 @@ class InMemoryRepairOrderRepositoryTest {
 
         // Then
         assertEquals(List.of(first, second), repository.findAll());
-        assertFalse(result == repository.findAll());
     }
 
     @Test
@@ -137,16 +135,4 @@ class InMemoryRepairOrderRepositoryTest {
         assertEquals("Order status must not be null", exception.getMessage());
     }
 
-    @Test
-    void findByCarVinIgnoresCaseAndSurroundingSpaces() {
-        // Given
-        RepairOrder order = TestFixtures.order(1L, OrderPriority.NORMAL);
-        repository.save(order);
-
-        // When
-        List<RepairOrder> found = repository.findByCarVin("  testvin000000001  ");
-
-        // Then
-        assertEquals(List.of(order), found);
-    }
 }

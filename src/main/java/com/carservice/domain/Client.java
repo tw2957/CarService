@@ -1,10 +1,13 @@
 package com.carservice.domain;
 
 public class Client {
-    private final long id;
+    private long id;
     private String name;
     private String phone;
     private String email;
+
+    protected Client() {
+    }
 
     public Client(long id, String name, String phone, String email) {
         if (id <= 0) {

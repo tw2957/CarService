@@ -1,5 +1,6 @@
-out/
 target/
-.idea/
+out/
 *.iml
+.idea/
 *.class
+.aider*

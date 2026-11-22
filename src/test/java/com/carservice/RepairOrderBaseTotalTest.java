@@ -1,7 +1,6 @@
 package com.carservice;
 
 import com.carservice.domain.Client;
-import com.carservice.domain.ClientDiscount;
 import com.carservice.domain.Car;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;

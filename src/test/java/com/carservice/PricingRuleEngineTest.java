@@ -1,7 +1,6 @@
 package com.carservice;
 
 import com.carservice.domain.RepairOrder;
-import com.carservice.domain.enums.OrderPriority;
 import com.carservice.pricing.ClientDiscountRule;
 import com.carservice.pricing.PriceBreakdown;
 import com.carservice.pricing.PricingContext;
@@ -10,11 +9,14 @@ import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -292,23 +294,27 @@ class PricingRuleEngineTest {
     void doesNotModifyInputs() {
         // Given
         PriceBreakdown base = standardBase();
-        PriceBreakdown originalBase = base;
+        BigDecimal originalParts = base.parts();
+        BigDecimal originalLabor = base.labor();
         PricingContext context = new PricingContext(
                 true,
                 new BigDecimal("15"),
                 new BigDecimal("10")
         );
-        PricingContext originalContext = context;
+        boolean originalUrgent = context.urgent();
+        BigDecimal originalLaborDiscount = context.laborDiscountPercent();
+        BigDecimal originalPartsDiscount = context.partsDiscountPercent();
         PricingRuleEngine engine = calculator(List.of(URGENT, DISCOUNT), "0.00");
 
         // When
         engine.calculate(base, context);
 
         // Then
-        assertEquals(originalBase, base);
-        assertEquals(originalContext.urgent(), context.urgent());
-        assertEquals(originalContext.laborDiscountPercent(), context.laborDiscountPercent());
-        assertEquals(originalContext.partsDiscountPercent(), context.partsDiscountPercent());
+        assertEquals(originalParts, base.parts());
+        assertEquals(originalLabor, base.labor());
+        assertEquals(originalUrgent, context.urgent());
+        assertEquals(originalLaborDiscount, context.laborDiscountPercent());
+        assertEquals(originalPartsDiscount, context.partsDiscountPercent());
     }
 
     @Test
@@ -329,6 +335,86 @@ class PricingRuleEngineTest {
         // Then
         assertEquals(new BigDecimal("267.45"), urgentResult);
         assertEquals(new BigDecimal("280.50"), regularResult);
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidPriceBreakdowns")
+    void rejectsNullOrNegativePriceBreakdownAmounts(
+            BigDecimal parts,
+            BigDecimal labor,
+            String expectedMessage
+    ) {
+        // Given
+
+        // When
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> new PriceBreakdown(parts, labor)
+        );
+
+        // Then
+        assertEquals(expectedMessage, exception.getMessage());
+    }
+
+    static Stream<Arguments> invalidPriceBreakdowns() {
+        return Stream.of(
+                Arguments.of(null, BigDecimal.ZERO, "Parts must not be null"),
+                Arguments.of(new BigDecimal("-0.01"), BigDecimal.ZERO, "Parts must not be negative"),
+                Arguments.of(BigDecimal.ZERO, null, "Labor must not be null"),
+                Arguments.of(BigDecimal.ZERO, new BigDecimal("-0.01"), "Labor must not be negative")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidPricingContexts")
+    void rejectsNullOrOutOfRangePricingContextPercent(
+            BigDecimal laborPercent,
+            BigDecimal partsPercent,
+            String expectedMessage
+    ) {
+        // Given
+
+        // When
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> new PricingContext(false, laborPercent, partsPercent)
+        );
+
+        // Then
+        assertEquals(expectedMessage, exception.getMessage());
+    }
+
+    static Stream<Arguments> invalidPricingContexts() {
+        return Stream.of(
+                Arguments.of(null, BigDecimal.ZERO, "Labor discount percent must not be null"),
+                Arguments.of(new BigDecimal("-1"), BigDecimal.ZERO, "Labor discount percent must be between 0 and 100"),
+                Arguments.of(new BigDecimal("101"), BigDecimal.ZERO, "Labor discount percent must be between 0 and 100"),
+                Arguments.of(BigDecimal.ZERO, null, "Parts discount percent must not be null"),
+                Arguments.of(BigDecimal.ZERO, new BigDecimal("-1"), "Parts discount percent must be between 0 and 100"),
+                Arguments.of(BigDecimal.ZERO, new BigDecimal("101"), "Parts discount percent must be between 0 and 100")
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "0, 0",
+            "0, 100",
+            "100, 0",
+            "100, 100"
+    })
+    void acceptsBoundaryPricingContextPercentages(String laborPercent, String partsPercent) {
+        // Given
+
+        // When
+        PricingContext context = new PricingContext(
+                false,
+                new BigDecimal(laborPercent),
+                new BigDecimal(partsPercent)
+        );
+
+        // Then
+        assertEquals(new BigDecimal(laborPercent).setScale(2), context.laborDiscountPercent());
+        assertEquals(new BigDecimal(partsPercent).setScale(2), context.partsDiscountPercent());
     }
 
     private static PriceBreakdown standardBase() {

@@ -9,6 +9,46 @@ Lab 2 added the Maven project structure, repository abstraction with an in-memor
 - JDK 21 or newer
 - Maven 3.9 or newer
 
+## Running with Docker and Spring Boot
+
+Prerequisites:
+
+- JDK 21
+- Maven
+- Docker 18+ with `docker compose`
+- Spring Boot 4+
+
+Start PostgreSQL:
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+Run the unit tests without a database:
+
+```bash
+mvn clean test
+```
+
+Start the Spring Boot application:
+
+```bash
+mvn spring-boot:run
+```
+
+Stop PostgreSQL:
+
+```bash
+docker compose down
+```
+
+To stop PostgreSQL and wipe the database data:
+
+```bash
+docker compose down -v
+```
+
 ## Run
 
 Run the full test suite:

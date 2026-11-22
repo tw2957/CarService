@@ -389,12 +389,12 @@ class DomainInvariantTest {
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> first.completeJob(secondJob)
+                () -> first.completeJob(secondJob.getId())
         );
 
         // Then
         assertEquals("Repair job does not belong to this order", exception.getMessage());
-        assertTrue(firstJob.isCompleted() == false);
-        assertTrue(secondJob.isCompleted() == false);
+        assertFalse(firstJob.isCompleted());
+        assertFalse(secondJob.isCompleted());
     }
 }

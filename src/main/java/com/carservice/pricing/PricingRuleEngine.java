@@ -31,17 +31,19 @@ public final class PricingRuleEngine {
 
     public PriceBreakdown applyRules(PriceBreakdown base, PricingContext context) {
         validateArguments(base, context);
-        PriceBreakdown current = base;
-        for (PricingRule rule : rules) {
-            PriceBreakdown next = rule.apply(current, context);
-            if (next == null) {
-                throw new IllegalStateException(
-                        "Pricing rule " + rule.getClass().getName() + " returned null"
-                );
-            }
-            current = next;
-        }
-        return current;
+        return rules.stream().reduce(
+                base,
+                (current, rule) -> {
+                    PriceBreakdown next = rule.apply(current, context);
+                    if (next == null) {
+                        throw new IllegalStateException(
+                                "Pricing rule " + rule.getClass().getName() + " returned null"
+                        );
+                    }
+                    return next;
+                },
+                (left, right) -> right
+        );
     }
 
     public BigDecimal calculate(PriceBreakdown base, PricingContext context) {

@@ -1,10 +1,18 @@
 package com.carservice.domain;
 
-public final class Mechanic {
-    private final long id;
-    private final String name;
-    private final String specialization;
-    private boolean busy;
+import com.carservice.domain.enums.OrderStatus;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class Mechanic {
+    private long id;
+    private String name;
+    private String specialization;
+    private List<RepairOrder> assignedOrders = new ArrayList<>();
+
+    protected Mechanic() {
+    }
 
     public Mechanic(long id, String name, String specialization) {
         if (id <= 0) {
@@ -28,22 +36,19 @@ public final class Mechanic {
         return specialization;
     }
 
-    void occupy() {
-        if (busy) {
-            throw new IllegalStateException("Mechanic is already busy");
+    void assignOrder(RepairOrder order) {
+        if (order == null) {
+            throw new IllegalArgumentException("Assigned order must not be null");
         }
-        busy = true;
-    }
-
-    void release() {
-        if (!busy) {
-            throw new IllegalStateException("Mechanic is not busy");
+        if (assignedOrders.stream().noneMatch(existing -> existing == order)) {
+            assignedOrders.add(order);
         }
-        busy = false;
     }
 
     public boolean isBusy() {
-        return busy;
+        return assignedOrders.stream()
+                .anyMatch(order -> order.getStatus() == OrderStatus.IN_PROGRESS
+                        && order.getMechanic() == this);
     }
 
     @Override
@@ -68,7 +73,6 @@ public final class Mechanic {
                 "id=" + id +
                 ", name='" + name + '\'' +
                 ", specialization='" + specialization + '\'' +
-                ", busy=" + busy +
                 '}';
     }
 

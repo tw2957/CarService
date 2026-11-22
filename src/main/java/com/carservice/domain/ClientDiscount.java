@@ -4,14 +4,17 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
 
-public final class ClientDiscount {
+public class ClientDiscount {
     private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
     private static final int MONEY_SCALE = 2;
 
     public static final ClientDiscount NONE = new ClientDiscount(BigDecimal.ZERO, BigDecimal.ZERO);
 
-    private final BigDecimal laborPercent;
-    private final BigDecimal partsPercent;
+    private BigDecimal laborPercent;
+    private BigDecimal partsPercent;
+
+    protected ClientDiscount() {
+    }
 
     public ClientDiscount(BigDecimal laborPercent, BigDecimal partsPercent) {
         this.laborPercent = requirePercent(laborPercent, "Labor discount");
@@ -26,15 +29,6 @@ public final class ClientDiscount {
         return partsPercent;
     }
 
-    BigDecimal laborMultiplier() {
-        return ONE_HUNDRED.subtract(laborPercent)
-                .divide(ONE_HUNDRED, MONEY_SCALE + 2, RoundingMode.HALF_UP);
-    }
-
-    BigDecimal partsMultiplier() {
-        return ONE_HUNDRED.subtract(partsPercent)
-                .divide(ONE_HUNDRED, MONEY_SCALE + 2, RoundingMode.HALF_UP);
-    }
 
     @Override
     public boolean equals(Object o) {

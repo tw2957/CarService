@@ -25,5 +25,4 @@ public interface RepairOrderRepository {
 
     List<RepairOrder> findByStatus(OrderStatus status);
 
-    List<RepairOrder> findByCarVin(String vin);
 }

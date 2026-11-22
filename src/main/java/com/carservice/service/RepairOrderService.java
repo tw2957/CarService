@@ -14,9 +14,7 @@ import com.carservice.repository.RepairOrderRepository;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Consumer;
 
 public final class RepairOrderService {
     private final RepairOrderRepository repository;
@@ -34,6 +32,7 @@ public final class RepairOrderService {
     }
 
     public RepairOrder createOrder(String vin, OrderPriority priority) {
+        RepairOrder.requirePriority(priority);
         Optional<Car> registeredCar = carService.findCarByVin(vin);
         if (registeredCar.isEmpty()) {
             throw new IllegalArgumentException("No registered car found for VIN '" + vin + "'");
@@ -51,39 +50,61 @@ public final class RepairOrderService {
     }
 
     public List<RepairOrder> findByCarVin(String vin) {
-        return repository.findByCarVin(vin);
+        String normalizedVin = normalizeVin(vin);
+        if (normalizedVin.isEmpty()) {
+            return List.of();
+        }
+        return repository.findAll().stream()
+                .filter(order -> order.getCar().getVin().equals(normalizedVin))
+                .toList();
     }
 
     public RepairOrder addJob(long orderId, RepairJob job) {
-        return update(orderId, order -> order.addJob(job));
+        RepairOrder order = getOrder(orderId);
+        order.addJob(job);
+        return repository.save(order);
     }
 
     public RepairOrder diagnose(long orderId) {
-        return update(orderId, RepairOrder::diagnose);
+        RepairOrder order = getOrder(orderId);
+        order.diagnose();
+        return repository.save(order);
     }
 
     public RepairOrder approve(long orderId) {
-        return update(orderId, RepairOrder::approve);
+        RepairOrder order = getOrder(orderId);
+        order.approve();
+        return repository.save(order);
     }
 
     public RepairOrder assignMechanic(long orderId, Mechanic mechanic) {
-        return update(orderId, order -> order.assignMechanic(mechanic));
+        RepairOrder order = getOrder(orderId);
+        order.assignMechanic(mechanic);
+        return repository.save(order);
     }
 
     public RepairOrder startProgress(long orderId) {
-        return update(orderId, RepairOrder::startProgress);
+        RepairOrder order = getOrder(orderId);
+        order.startProgress();
+        return repository.save(order);
     }
 
-    public RepairOrder completeJob(long orderId, RepairJob job) {
-        return update(orderId, order -> order.completeJob(job));
+    public RepairOrder completeJob(long orderId, long jobId) {
+        RepairOrder order = getOrder(orderId);
+        order.completeJob(jobId);
+        return repository.save(order);
     }
 
     public RepairOrder complete(long orderId) {
-        return update(orderId, RepairOrder::complete);
+        RepairOrder order = getOrder(orderId);
+        order.complete();
+        return repository.save(order);
     }
 
     public RepairOrder cancel(long orderId) {
-        return update(orderId, RepairOrder::cancel);
+        RepairOrder order = getOrder(orderId);
+        order.cancel();
+        return repository.save(order);
     }
 
     public BigDecimal calculateBasePrice(long orderId) {
@@ -94,12 +115,6 @@ public final class RepairOrderService {
         RepairOrder order = getOrder(orderId);
         PricingInput input = mapPricingInput(order);
         return priceCalculator.calculate(input.base(), input.context());
-    }
-
-    private RepairOrder update(long orderId, Consumer<RepairOrder> operation) {
-        RepairOrder order = getOrder(orderId);
-        operation.accept(order);
-        return repository.save(order);
     }
 
     private PricingInput mapPricingInput(RepairOrder order) {
@@ -116,8 +131,15 @@ public final class RepairOrderService {
         return new PricingInput(base, context);
     }
 
+    private static String normalizeVin(String vin) {
+        return vin == null ? "" : vin.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
     private static <T> T requireNonNull(T value, String fieldName) {
-        return Objects.requireNonNull(value, fieldName + " must not be null");
+        if (value == null) {
+            throw new IllegalArgumentException(fieldName + " must not be null");
+        }
+        return value;
     }
 
     private record PricingInput(PriceBreakdown base, PricingContext context) {
