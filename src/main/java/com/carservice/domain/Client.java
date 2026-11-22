@@ -1,9 +1,22 @@
 package com.carservice.domain;
 
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "clients")
+@Inheritance(strategy = InheritanceType.SINGLE_TABLE)
+@DiscriminatorColumn(name = "client_type", discriminatorType = DiscriminatorType.STRING)
+@DiscriminatorValue("CLIENT")
 public class Client {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id", nullable = false)
     private long id;
+    @Column(name = "name", nullable = false)
     private String name;
+    @Column(name = "phone", nullable = false)
     private String phone;
+    @Column(name = "email", nullable = false)
     private String email;
 
     protected Client() {

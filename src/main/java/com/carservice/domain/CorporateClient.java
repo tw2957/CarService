@@ -1,7 +1,17 @@
 package com.carservice.domain;
 
+import jakarta.persistence.*;
+
+@Entity
+@DiscriminatorValue("CORPORATE")
 public class CorporateClient extends Client {
+    @Column(name = "company_name")
     private String companyName;
+    @Embedded
+    @AttributeOverrides({
+            @AttributeOverride(name = "laborPercent", column = @Column(name = "labor_discount_percent", precision = 5, scale = 2)),
+            @AttributeOverride(name = "partsPercent", column = @Column(name = "parts_discount_percent", precision = 5, scale = 2))
+    })
     private ClientDiscount discount;
 
     protected CorporateClient() {

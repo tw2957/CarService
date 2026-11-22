@@ -1,12 +1,25 @@
 package com.carservice.domain;
 
 import java.util.Locale;
+import jakarta.persistence.*;
 
+@Entity
+@Table(name = "cars", uniqueConstraints = @UniqueConstraint(name = "uk_cars_vin", columnNames = "vin"))
 public class Car {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id", nullable = false)
+    private Long id;
+    @Column(name = "vin", nullable = false, length = 17)
     private String vin;
+    @Column(name = "brand", nullable = false)
     private String brand;
+    @Column(name = "model", nullable = false)
     private String model;
+    @Column(name = "car_year", nullable = false)
     private int year;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "client_id", nullable = false)
     private Client owner;
 
     protected Car() {
@@ -25,6 +38,10 @@ public class Car {
 
     public String getVin() {
         return vin;
+    }
+
+    public Long getId() {
+        return id;
     }
 
     public String getBrand() {

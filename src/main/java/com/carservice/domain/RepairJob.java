@@ -2,18 +2,30 @@ package com.carservice.domain;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-
 import java.util.concurrent.atomic.AtomicLong;
+import jakarta.persistence.*;
 
+@Entity
+@Table(name = "repair_jobs")
 public class RepairJob {
     private static final int MONEY_SCALE = 2;
     private static final AtomicLong ID_SEQUENCE = new AtomicLong();
 
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id", nullable = false)
     private Long id;
+    @Column(name = "description", nullable = false)
     private String description;
+    @Column(name = "parts_cost", nullable = false, precision = 12, scale = 2)
     private BigDecimal partsCost;
+    @Column(name = "labor_cost", nullable = false, precision = 12, scale = 2)
     private BigDecimal laborCost;
+    @Column(name = "completed", nullable = false)
     private boolean completed;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "repair_order_id", nullable = false)
+    private RepairOrder repairOrder;
 
     protected RepairJob() {
     }
@@ -73,6 +85,10 @@ public class RepairJob {
             throw new IllegalStateException("Repair job is already completed");
         }
         completed = true;
+    }
+
+    void assignTo(RepairOrder repairOrder) {
+        this.repairOrder = repairOrder;
     }
 
     private static String requireNonBlank(String value, String fieldName) {

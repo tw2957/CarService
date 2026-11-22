@@ -1,14 +1,23 @@
 package com.carservice.domain;
 
 import com.carservice.domain.enums.OrderStatus;
+import jakarta.persistence.*;
 
 import java.util.ArrayList;
 import java.util.List;
 
+@Entity
+@Table(name = "mechanics")
 public class Mechanic {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id", nullable = false)
     private long id;
+    @Column(name = "name", nullable = false)
     private String name;
+    @Column(name = "specialization", nullable = false)
     private String specialization;
+    @Transient
     private List<RepairOrder> assignedOrders = new ArrayList<>();
 
     protected Mechanic() {

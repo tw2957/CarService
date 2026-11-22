@@ -5,19 +5,46 @@ import com.carservice.domain.enums.OrderStatus;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import jakarta.persistence.*;
 
+@Entity
+@Table(name = "repair_orders", indexes = {
+        @Index(name = "idx_repair_orders_status", columnList = "status"),
+        @Index(name = "idx_repair_orders_car_id", columnList = "car_id"),
+        @Index(name = "idx_repair_orders_mechanic_id", columnList = "mechanic_id")
+})
 public class RepairOrder {
     private static final int MONEY_SCALE = 2;
 
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id", nullable = false)
     private Long id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "car_id", nullable = false)
     private Car car;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "priority", nullable = false, length = 20)
     private OrderPriority priority;
+    @OneToMany(mappedBy = "repairOrder", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy
     private List<RepairJob> jobs;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 20)
     private OrderStatus status;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "mechanic_id")
     private Mechanic mechanic;
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
+    @Column(name = "completed_at")
+    private Instant completedAt;
+    @Column(name = "final_price", precision = 12, scale = 2)
+    private BigDecimal finalPrice;
 
     protected RepairOrder() {
         this.jobs = new ArrayList<>();
@@ -34,6 +61,7 @@ public class RepairOrder {
         this.priority = priority;
         this.status = OrderStatus.CREATED;
         this.jobs = new ArrayList<>();
+        this.createdAt = Instant.now();
     }
 
     public Long getId() {
@@ -53,6 +81,18 @@ public class RepairOrder {
     }
 
     public Mechanic getMechanic() { return mechanic; }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getCompletedAt() {
+        return completedAt;
+    }
+
+    public BigDecimal getFinalPrice() {
+        return finalPrice;
+    }
 
     public List<RepairJob> getJobs() {
         return Collections.unmodifiableList(jobs);
@@ -74,6 +114,7 @@ public class RepairOrder {
             throw new IllegalArgumentException("Repair job is already part of this order");
         }
         jobs.add(job);
+        job.assignTo(this);
     }
 
     public void diagnose() {
@@ -138,6 +179,18 @@ public class RepairOrder {
             throw new IllegalStateException("All repair jobs must be completed first");
         }
         status = OrderStatus.COMPLETED;
+        completedAt = Instant.now();
+    }
+
+    public void complete(BigDecimal finalPrice) {
+        if (finalPrice == null) {
+            throw new IllegalArgumentException("Final price must not be null");
+        }
+        if (finalPrice.signum() < 0) {
+            throw new IllegalArgumentException("Final price must not be negative");
+        }
+        complete();
+        this.finalPrice = finalPrice.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
     public void cancel() {
