@@ -60,6 +60,7 @@ public class Car {
         return owner;
     }
 
+    // VIN is the immutable unique natural key for this entity.
     @Override
     public boolean equals(Object o) {
         if (this == o) {

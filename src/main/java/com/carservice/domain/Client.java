@@ -11,7 +11,7 @@ public class Client {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id", nullable = false)
-    private long id;
+    private Long id;
     @Column(name = "name", nullable = false)
     private String name;
     @Column(name = "phone", nullable = false)
@@ -22,18 +22,13 @@ public class Client {
     protected Client() {
     }
 
-    public Client(long id, String name, String phone, String email) {
-        if (id <= 0) {
-            throw new IllegalArgumentException("Client id must be positive");
-        }
-
-        this.id = id;
+    public Client(String name, String phone, String email) {
         this.name = requireNonBlank(name, "Client name");
         this.phone = requireNonBlank(phone, "Client phone");
         this.email = requireEmail(email);
     }
 
-    public long getId() {
+    public Long getId() {
         return id;
     }
 
@@ -51,22 +46,6 @@ public class Client {
 
     public ClientDiscount getDiscount() {
         return ClientDiscount.NONE;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (!(o instanceof Client client)) {
-            return false;
-        }
-        return id == client.id;
-    }
-
-    @Override
-    public int hashCode() {
-        return Long.hashCode(id);
     }
 
     @Override

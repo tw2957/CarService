@@ -12,7 +12,7 @@ public class Mechanic {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id", nullable = false)
-    private long id;
+    private Long id;
     @Column(name = "name", nullable = false)
     private String name;
     @Column(name = "specialization", nullable = false)
@@ -23,17 +23,12 @@ public class Mechanic {
     protected Mechanic() {
     }
 
-    public Mechanic(long id, String name, String specialization) {
-        if (id <= 0) {
-            throw new IllegalArgumentException("Mechanic id must be positive");
-        }
-
-        this.id = id;
+    public Mechanic(String name, String specialization) {
         this.name = requireNonBlank(name, "Mechanic name");
         this.specialization = requireNonBlank(specialization, "Mechanic specialization");
     }
 
-    public long getId() {
+    public Long getId() {
         return id;
     }
 
@@ -58,22 +53,6 @@ public class Mechanic {
         return assignedOrders.stream()
                 .anyMatch(order -> order.getStatus() == OrderStatus.IN_PROGRESS
                         && order.getMechanic() == this);
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (!(o instanceof Mechanic mechanic)) {
-            return false;
-        }
-        return id == mechanic.id;
-    }
-
-    @Override
-    public int hashCode() {
-        return Long.hashCode(id);
     }
 
     @Override

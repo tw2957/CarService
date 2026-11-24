@@ -14,10 +14,7 @@ import java.util.Optional;
 public final class InMemoryRepairOrderRepository implements RepairOrderRepository {
     private final Map<Long, RepairOrder> orders = new HashMap<>();
     private long sequence = 1;
-
-    public long nextId() {
-        return sequence++;
-    }
+    private long jobSequence = 1;
 
     @Override
     public RepairOrder save(RepairOrder order) {
@@ -25,8 +22,11 @@ public final class InMemoryRepairOrderRepository implements RepairOrderRepositor
             throw new IllegalArgumentException("Repair order must not be null");
         }
         if (order.getId() == null) {
-            order.assignId(nextId());
+            setId(order, sequence++);
         }
+        order.getJobs().stream()
+                .filter(job -> job.getId() == null)
+                .forEach(job -> setJobId(job, jobSequence++));
         orders.put(order.getId(), order);
         return order;
     }
@@ -59,6 +59,26 @@ public final class InMemoryRepairOrderRepository implements RepairOrderRepositor
         return orders.values().stream()
                 .filter(order -> vin.equals(order.getCar().getVin()))
                 .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
+    }
+
+    private static void setId(RepairOrder order, long id) {
+        try {
+            java.lang.reflect.Field field = RepairOrder.class.getDeclaredField("id");
+            field.setAccessible(true);
+            field.set(order, id);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Could not assign repair order id", exception);
+        }
+    }
+
+    private static void setJobId(com.carservice.domain.RepairJob job, long id) {
+        try {
+            java.lang.reflect.Field field = com.carservice.domain.RepairJob.class.getDeclaredField("id");
+            field.setAccessible(true);
+            field.set(job, id);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Could not assign repair job id", exception);
+        }
     }
 
 }

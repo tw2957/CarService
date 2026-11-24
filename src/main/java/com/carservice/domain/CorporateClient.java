@@ -18,14 +18,13 @@ public class CorporateClient extends Client {
     }
 
     public CorporateClient(
-            long id,
             String name,
             String phone,
             String email,
             String companyName,
             ClientDiscount discount
     ) {
-        super(id, name, phone, email);
+        super(name, phone, email);
         if (companyName == null || companyName.isBlank()) {
             throw new IllegalArgumentException("Company name must not be null or blank");
         }

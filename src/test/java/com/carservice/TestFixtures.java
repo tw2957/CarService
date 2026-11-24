@@ -18,7 +18,6 @@ public final class TestFixtures {
 
     public static Client client() {
         return new Client(
-                1L,
                 "Test Client",
                 "+380501234567",
                 "test@example.com"
@@ -30,7 +29,6 @@ public final class TestFixtures {
             BigDecimal partsPercent
     ) {
         return new CorporateClient(
-                2L,
                 "Corporate Contact",
                 "+380671234567",
                 "corporate@example.com",
@@ -50,15 +48,15 @@ public final class TestFixtures {
     }
 
     public static Mechanic mechanic() {
-        return new Mechanic(1L, "Test Mechanic", "General");
+        return new Mechanic("Test Mechanic", "General");
     }
 
     public static RepairJob job(BigDecimal parts, BigDecimal labor) {
         return new RepairJob("Test repair job", parts, labor);
     }
 
-    public static RepairOrder order(long id, OrderPriority priority) {
-        return new RepairOrder(id, car(client()), priority);
+    public static RepairOrder order(long ignoredId, OrderPriority priority) {
+        return new RepairOrder(car(client()), priority);
     }
 
     public static RepairOrder orderWithTwoStandardJobs() {

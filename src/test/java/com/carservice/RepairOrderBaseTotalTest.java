@@ -79,8 +79,8 @@ class RepairOrderBaseTotalTest {
                 new BigDecimal("10")
         );
         Car corporateCar = TestFixtures.car(corporateClient);
-        RepairOrder normalOrder = new RepairOrder(1L, corporateCar, OrderPriority.NORMAL);
-        RepairOrder urgentOrder = new RepairOrder(2L, corporateCar, OrderPriority.URGENT);
+        RepairOrder normalOrder = new RepairOrder(corporateCar, OrderPriority.NORMAL);
+        RepairOrder urgentOrder = new RepairOrder(corporateCar, OrderPriority.URGENT);
         RepairJob normalJob = TestFixtures.job(new BigDecimal("35.00"), new BigDecimal("80.00"));
         RepairJob urgentJob = TestFixtures.job(new BigDecimal("35.00"), new BigDecimal("80.00"));
         normalOrder.addJob(normalJob);

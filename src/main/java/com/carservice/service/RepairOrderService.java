@@ -23,6 +23,13 @@ import java.util.Optional;
 @Service
 @Transactional(readOnly = true)
 public class RepairOrderService {
+    public record JobRequest(
+            String description,
+            BigDecimal laborCost,
+            BigDecimal partsCost
+    ) {
+    }
+
     private final RepairOrderRepository repository;
     private final CarService carService;
     private final PricingRuleEngine priceCalculator;
@@ -77,6 +84,38 @@ public class RepairOrderService {
     public RepairOrder addJob(long orderId, RepairJob job) {
         RepairOrder order = getOrder(orderId);
         order.addJob(job);
+        return repository.save(order);
+    }
+
+    /**
+     * Adds a batch of jobs atomically.
+     *
+     * <p>Every request is converted into a domain RepairJob before any job is added
+     * to the order. The jobs are then added through the domain model and the order
+     * is saved once. Any unchecked validation or domain exception rolls back the
+     * transaction, leaving no job from the batch persisted.</p>
+     */
+    @Transactional
+    public RepairOrder addJobs(long orderId, List<JobRequest> requests) {
+        if (requests == null) {
+            throw new IllegalArgumentException("Job requests must not be null");
+        }
+
+        RepairOrder order = getOrder(orderId);
+        List<RepairJob> jobs = requests.stream()
+                .map(request -> {
+                    if (request == null) {
+                        throw new IllegalArgumentException("Job request must not be null");
+                    }
+                    return new RepairJob(
+                            request.description(),
+                            request.partsCost(),
+                            request.laborCost()
+                    );
+                })
+                .toList();
+
+        jobs.stream().forEach(order::addJob);
         return repository.save(order);
     }
 

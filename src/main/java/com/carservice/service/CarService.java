@@ -29,35 +29,38 @@ public class CarService {
         this.mechanicRepository = requireNonNull(mechanicRepository, "Mechanic repository");
     }
 
-    public void registerClient(Client client) {
+    public Client registerClient(Client client) {
         Client registeredClient = requireNonNull(client, "Client");
-        if (clientRepository.findById(registeredClient.getId()).isPresent()) {
+        if (registeredClient.getId() != null
+                && clientRepository.findById(registeredClient.getId()).isPresent()) {
             throw new IllegalArgumentException(
                     "A client with id " + registeredClient.getId() + " is already registered");
         }
-        clientRepository.save(registeredClient);
+        return clientRepository.save(registeredClient);
     }
 
-    public void registerCar(Car car) {
+    public Car registerCar(Car car) {
         Car registeredCar = requireNonNull(car, "Car");
         String vin = registeredCar.getVin();
         if (carRepository.findByVin(vin).isPresent()) {
             throw new IllegalArgumentException("A car with VIN '" + vin + "' is already registered");
         }
-        if (clientRepository.findById(registeredCar.getOwner().getId()).isEmpty()) {
+        if (registeredCar.getOwner().getId() == null
+                || clientRepository.findById(registeredCar.getOwner().getId()).isEmpty()) {
             throw new IllegalArgumentException(
                     "Car owner with id " + registeredCar.getOwner().getId() + " must be registered first");
         }
-        carRepository.save(registeredCar);
+        return carRepository.save(registeredCar);
     }
 
-    public void registerMechanic(Mechanic mechanic) {
+    public Mechanic registerMechanic(Mechanic mechanic) {
         Mechanic registeredMechanic = requireNonNull(mechanic, "Mechanic");
-        if (mechanicRepository.findById(registeredMechanic.getId()).isPresent()) {
+        if (registeredMechanic.getId() != null
+                && mechanicRepository.findById(registeredMechanic.getId()).isPresent()) {
             throw new IllegalArgumentException(
                     "A mechanic with id " + registeredMechanic.getId() + " is already registered");
         }
-        mechanicRepository.save(registeredMechanic);
+        return mechanicRepository.save(registeredMechanic);
     }
 
     public Optional<Car> findCarByVin(String vin) {

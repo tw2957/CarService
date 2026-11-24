@@ -50,20 +50,6 @@ public class RepairOrder {
         this.jobs = new ArrayList<>();
     }
 
-    public RepairOrder(Long id, Car car, OrderPriority priority) {
-        requirePriority(priority);
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("Order id must be positive");
-        }
-
-        this.id = id;
-        this.car = requireCar(car);
-        this.priority = priority;
-        this.status = OrderStatus.CREATED;
-        this.jobs = new ArrayList<>();
-        this.createdAt = Instant.now();
-    }
-
     public RepairOrder(Car car, OrderPriority priority) {
         requirePriority(priority);
         this.car = requireCar(car);
@@ -75,16 +61,6 @@ public class RepairOrder {
 
     public Long getId() {
         return id;
-    }
-
-    public void assignId(Long id) {
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("Order id must be positive");
-        }
-        if (this.id != null) {
-            throw new IllegalStateException("Order id is already assigned");
-        }
-        this.id = id;
     }
 
     public Car getCar() {
@@ -125,11 +101,10 @@ public class RepairOrder {
         if (job == null) {
             throw new IllegalArgumentException("Repair job must not be null");
         }
-        if (job.getId() == null) {
-            throw new IllegalArgumentException("Repair job id must not be null");
-        }
-        if (jobs.stream().anyMatch(existingJob -> existingJob.getId() != null
-                && existingJob.getId().equals(job.getId()))) {
+        if (jobs.stream().anyMatch(existingJob -> existingJob == job
+                || (existingJob.getId() != null
+                && job.getId() != null
+                && existingJob.getId().equals(job.getId())))) {
             throw new IllegalArgumentException("Repair job is already part of this order");
         }
         jobs.add(job);
@@ -186,7 +161,8 @@ public class RepairOrder {
             throw new IllegalArgumentException("Repair job id must not be null");
         }
         RepairJob job = jobs.stream()
-                .filter(existingJob -> existingJob.getId().equals(jobId))
+                .filter(existingJob -> existingJob.getId() != null
+                        && existingJob.getId().equals(jobId))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Repair job does not belong to this order"));
         job.markAsCompleted();

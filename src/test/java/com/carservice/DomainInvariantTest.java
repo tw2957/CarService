@@ -191,7 +191,6 @@ class DomainInvariantTest {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> new CorporateClient(
-                        1L,
                         "Contact",
                         "+380501234567",
                         "contact@example.com",
@@ -216,54 +215,6 @@ class DomainInvariantTest {
         assertEquals(ClientDiscount.NONE, discount);
         assertEquals(BigDecimal.ZERO.setScale(2), discount.getLaborPercent());
         assertEquals(BigDecimal.ZERO.setScale(2), discount.getPartsPercent());
-    }
-
-    @Test
-    void clientsUseIdForEqualsAndHashCode() {
-        // Given
-        Client first = new Client(7L, "First", "+380501111111", "first@example.com");
-        Client second = new Client(7L, "Second", "+380502222222", "second@example.com");
-
-        // When
-        boolean equal = first.equals(second);
-
-        // Then
-        assertTrue(equal);
-        assertEquals(first.hashCode(), second.hashCode());
-    }
-
-    @Test
-    void clientAndCorporateClientWithSameIdAreEqual() {
-        // Given
-        Client regular = new Client(7L, "Regular", "+380501111111", "regular@example.com");
-        CorporateClient corporate = new CorporateClient(
-                7L,
-                "Corporate",
-                "+380502222222",
-                "corporate@example.com",
-                "Company",
-                ClientDiscount.NONE
-        );
-
-        // When
-        boolean equalBothWays = regular.equals(corporate) && corporate.equals(regular);
-
-        // Then
-        assertTrue(equalBothWays);
-        assertEquals(regular.hashCode(), corporate.hashCode());
-    }
-
-    @Test
-    void clientsWithDifferentIdsAreNotEqual() {
-        // Given
-        Client first = new Client(7L, "First", "+380501111111", "first@example.com");
-        Client second = new Client(8L, "Second", "+380502222222", "second@example.com");
-
-        // When
-        boolean equal = first.equals(second);
-
-        // Then
-        assertFalse(equal);
     }
 
     @Test
@@ -299,17 +250,16 @@ class DomainInvariantTest {
                 new InMemoryMechanicRepository()
         );
         Client first = TestFixtures.client();
-        Client duplicate = new Client(1L, "Duplicate", "+380501234568", "duplicate@example.com");
-        service.registerClient(first);
+        Client saved = service.registerClient(first);
 
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.registerClient(duplicate)
+                () -> service.registerClient(saved)
         );
 
         // Then
-        assertTrue(exception.getMessage().contains("client with id 1"));
+        assertTrue(exception.getMessage().contains("client with id"));
     }
 
     @Test
@@ -321,17 +271,16 @@ class DomainInvariantTest {
                 new InMemoryMechanicRepository()
         );
         Mechanic first = TestFixtures.mechanic();
-        Mechanic duplicate = new Mechanic(1L, "Duplicate Mechanic", "Specialist");
-        service.registerMechanic(first);
+        Mechanic saved = service.registerMechanic(first);
 
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.registerMechanic(duplicate)
+                () -> service.registerMechanic(saved)
         );
 
         // Then
-        assertTrue(exception.getMessage().contains("mechanic with id 1"));
+        assertTrue(exception.getMessage().contains("mechanic with id"));
     }
 
     @Test
@@ -408,7 +357,7 @@ class DomainInvariantTest {
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> first.completeJob(secondJob.getId())
+                () -> first.completeJob(999L)
         );
 
         // Then

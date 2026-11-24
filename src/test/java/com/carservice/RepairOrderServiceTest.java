@@ -48,6 +48,16 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class RepairOrderServiceTest {
+    private static void setJobId(RepairJob job, long id) {
+        try {
+            java.lang.reflect.Field field = RepairJob.class.getDeclaredField("id");
+            field.setAccessible(true);
+            field.set(job, id);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Could not assign test repair job id", exception);
+        }
+    }
+
     private enum Operation {
         DIAGNOSE,
         APPROVE,
@@ -229,9 +239,10 @@ class RepairOrderServiceTest {
             order.diagnose();
             order.approve();
             Mechanic mechanic = TestFixtures.mechanic();
-            mechanicRepository.save(mechanic);
+            mechanic = mechanicRepository.save(mechanic);
             order.assignMechanic(mechanic);
             order.startProgress();
+            setJobId(job, 100L);
             order.completeJob(job.getId());
             when(repository.findById(1L)).thenReturn(Optional.of(order));
             when(repository.save(any(RepairOrder.class)))
@@ -247,12 +258,101 @@ class RepairOrderServiceTest {
             verify(repository).save(order);
         }
 
+        @Test
+        void addJobsSuccessAddsBatchAndSavesOnce() {
+            // Given
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            when(repository.save(any(RepairOrder.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            List<RepairOrderService.JobRequest> requests = List.of(
+                    new RepairOrderService.JobRequest(
+                            "Engine diagnostics",
+                            new BigDecimal("80.00"),
+                            new BigDecimal("35.00")
+                    ),
+                    new RepairOrderService.JobRequest(
+                            "Oil and filter replacement",
+                            new BigDecimal("45.00"),
+                            new BigDecimal("120.50")
+                    )
+            );
+
+            // When
+            RepairOrder result = service.addJobs(1L, requests);
+
+            // Then
+            assertEquals(2, result.getJobs().size());
+            assertEquals("Engine diagnostics", result.getJobs().get(0).getDescription());
+            assertEquals("Oil and filter replacement", result.getJobs().get(1).getDescription());
+            verify(repository).save(order);
+        }
+
+        @Test
+        void addJobsInvalidElementThrowsAndNeverSaves() {
+            // Given
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            List<RepairOrderService.JobRequest> requests = List.of(
+                    new RepairOrderService.JobRequest(
+                            "Valid job",
+                            new BigDecimal("10.00"),
+                            new BigDecimal("5.00")
+                    ),
+                    new RepairOrderService.JobRequest(
+                            "Invalid job",
+                            new BigDecimal("-1.00"),
+                            BigDecimal.ZERO
+                    )
+            );
+
+            // When
+            IllegalArgumentException exception = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> service.addJobs(1L, requests)
+            );
+
+            // Then
+            assertTrue(exception.getMessage().contains("must not be negative"));
+            assertTrue(order.getJobs().isEmpty());
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        void addJobsForbiddenOrderStateThrowsAndNeverSaves() {
+            // Given
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            order.cancel();
+            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            List<RepairOrderService.JobRequest> requests = List.of(
+                    new RepairOrderService.JobRequest(
+                            "Valid job",
+                            new BigDecimal("10.00"),
+                            new BigDecimal("5.00")
+                    )
+            );
+
+            // When
+            IllegalStateException exception = assertThrows(
+                    IllegalStateException.class,
+                    () -> service.addJobs(1L, requests)
+            );
+
+            // Then
+            assertEquals(
+                    "Completed or cancelled orders cannot be modified",
+                    exception.getMessage()
+            );
+            assertTrue(order.getJobs().isEmpty());
+            verify(repository, never()).save(any());
+        }
+
         private RepairOrder registeredOrder(long id, OrderPriority priority) {
             Client client = TestFixtures.client();
             Car car = TestFixtures.car(client);
             carService.registerClient(client);
             carService.registerCar(car);
-            RepairOrder order = new RepairOrder(id, car, priority);
+            RepairOrder order = new RepairOrder(car, priority);
             return order;
         }
     }
@@ -378,7 +478,7 @@ class RepairOrderServiceTest {
     void failedMechanicAssignmentKeepsPreviousMechanic() {
         // Given
         RealServiceFixture fixture = new RealServiceFixture();
-        Mechanic busyMechanic = new Mechanic(2L, "Busy Mechanic", "Diagnostics");
+        Mechanic busyMechanic = new Mechanic("Busy Mechanic", "Diagnostics");
         fixture.carService.registerMechanic(busyMechanic);
         RepairOrder order = fixture.createOrder(OrderPriority.NORMAL);
         fixture.service.assignMechanic(order.getId(), fixture.mechanic.getId());
@@ -720,7 +820,7 @@ class RepairOrderServiceTest {
             switch (modification) {
                 case ADD_JOB -> service.addJob(order.getId(), job);
                 case ASSIGN_MECHANIC -> service.assignMechanic(order.getId(), mechanic.getId());
-                case COMPLETE_JOB -> service.completeJob(order.getId(), job.getId());
+                case COMPLETE_JOB -> service.completeJob(order.getId(), 999L);
                 case CANCEL -> service.cancel(order.getId());
             }
         }

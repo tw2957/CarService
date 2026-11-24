@@ -72,17 +72,17 @@ public final class CarServiceDemo {
     private static void registerInitialObjects(DemoContext context) {
         printHeader("Register clients, cars, and mechanics");
 
-        Client client = new Client(1L, "Alice Johnson", "+380501234567", "alice@example.com");
+        Client client = new Client("Alice Johnson", "+380501234567", "alice@example.com");
         Car car = new Car("WVWZZZ1JZXW000001", "Volkswagen", "Golf", 2020, client);
-        Mechanic mechanic = new Mechanic(1L, "Ivan Petrenko", "Engine diagnostics");
-        Mechanic secondMechanic = new Mechanic(2L, "Olena Kovalenko", "Brakes");
+        Mechanic mechanic = new Mechanic("Ivan Petrenko", "Engine diagnostics");
+        Mechanic secondMechanic = new Mechanic("Olena Kovalenko", "Brakes");
 
         context.carService().registerClient(client);
         context.carService().registerCar(car);
         context.carService().registerMechanic(mechanic);
         context.carService().registerMechanic(secondMechanic);
 
-        Client secondClient = new Client(2L, "Bob Smith", "+380671234567", "bob@example.com");
+        Client secondClient = new Client("Bob Smith", "+380671234567", "bob@example.com");
         Car secondCar = new Car("JH4TB2H26CC000002", "Honda", "S2000", 2012, secondClient);
         context.carService().registerClient(secondClient);
         context.carService().registerCar(secondCar);
@@ -287,7 +287,6 @@ public final class CarServiceDemo {
 
         ClientDiscount discount = new ClientDiscount(new BigDecimal("15"), new BigDecimal("10"));
         CorporateClient corporateClient = new CorporateClient(
-                3L,
                 "Acme Representative",
                 "+380931112233",
                 "fleet@acme.example",

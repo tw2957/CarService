@@ -24,21 +24,6 @@ class InMemoryRepairOrderRepositoryTest {
     }
 
     @Test
-    void nextIdReturnsIncreasingUniqueIds() {
-        // Given
-
-        // When
-        long firstId = repository.nextId();
-        long secondId = repository.nextId();
-        long thirdId = repository.nextId();
-
-        // Then
-        assertTrue(firstId < secondId);
-        assertTrue(secondId < thirdId);
-        assertEquals(3, List.of(firstId, secondId, thirdId).stream().distinct().count());
-    }
-
-    @Test
     void saveThenFindByIdReturnsTheSameOrder() {
         // Given
         RepairOrder order = TestFixtures.order(1L, OrderPriority.NORMAL);

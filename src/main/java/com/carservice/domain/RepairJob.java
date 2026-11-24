@@ -2,15 +2,12 @@ package com.carservice.domain;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.concurrent.atomic.AtomicLong;
 import jakarta.persistence.*;
 
 @Entity
 @Table(name = "repair_jobs")
 public class RepairJob {
     private static final int MONEY_SCALE = 2;
-    private static final AtomicLong ID_SEQUENCE = new AtomicLong();
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id", nullable = false)
@@ -30,18 +27,10 @@ public class RepairJob {
     protected RepairJob() {
     }
 
-    public RepairJob(long id, String description, BigDecimal partsCost, BigDecimal laborCost) {
-        if (id <= 0) {
-            throw new IllegalArgumentException("Repair job id must be positive");
-        }
-        this.id = id;
+    public RepairJob(String description, BigDecimal partsCost, BigDecimal laborCost) {
         this.description = requireNonBlank(description, "Repair job description");
         this.partsCost = requireNonNegative(partsCost, "Parts cost");
         this.laborCost = requireNonNegative(laborCost, "Labor cost");
-    }
-
-    public RepairJob(String description, BigDecimal partsCost, BigDecimal laborCost) {
-        this(ID_SEQUENCE.incrementAndGet(), description, partsCost, laborCost);
     }
 
     public Long getId() {
@@ -62,22 +51,6 @@ public class RepairJob {
 
     public boolean isCompleted() {
         return completed;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (!(o instanceof RepairJob repairJob)) {
-            return false;
-        }
-        return id != null && id.equals(repairJob.id);
-    }
-
-    @Override
-    public int hashCode() {
-        return id == null ? System.identityHashCode(this) : Long.hashCode(id);
     }
 
     void markAsCompleted() {
