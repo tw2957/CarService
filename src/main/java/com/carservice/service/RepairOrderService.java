@@ -12,6 +12,7 @@ import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.repository.RepairOrderRepository;
 import com.carservice.repository.MechanicRepository;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,7 +62,7 @@ public class RepairOrderService {
             throw new IllegalArgumentException("No registered car found for VIN '" + vin + "'");
         }
         RepairOrder order = new RepairOrder(registeredCar.get(), priority);
-        return repository.save(order);
+        return save(order);
     }
 
     public RepairOrder getOrder(long id) {
@@ -84,7 +85,7 @@ public class RepairOrderService {
     public RepairOrder addJob(long orderId, RepairJob job) {
         RepairOrder order = getOrder(orderId);
         order.addJob(job);
-        return repository.save(order);
+        return save(order);
     }
 
     /**
@@ -116,21 +117,21 @@ public class RepairOrderService {
                 .toList();
 
         jobs.stream().forEach(order::addJob);
-        return repository.save(order);
+        return save(order);
     }
 
     @Transactional
     public RepairOrder diagnose(long orderId) {
         RepairOrder order = getOrder(orderId);
         order.diagnose();
-        return repository.save(order);
+        return save(order);
     }
 
     @Transactional
     public RepairOrder approve(long orderId) {
         RepairOrder order = getOrder(orderId);
         order.approve();
-        return repository.save(order);
+        return save(order);
     }
 
     @Transactional
@@ -139,14 +140,14 @@ public class RepairOrderService {
         Mechanic mechanic = mechanicRepository.findById(mechanicId)
                 .orElseThrow(() -> new MechanicNotFoundException(mechanicId));
         order.assignMechanic(mechanic);
-        return repository.save(order);
+        return save(order);
     }
 
     @Transactional
     public RepairOrder startProgress(long orderId) {
         RepairOrder order = getOrder(orderId);
         order.startProgress();
-        return repository.save(order);
+        return save(order);
     }
 
     @Transactional
@@ -157,7 +158,7 @@ public class RepairOrderService {
                 .findFirst()
                 .orElseThrow(() -> new RepairJobNotFoundException(jobId));
         order.completeJob(jobId);
-        return repository.save(order);
+        return save(order);
     }
 
     /**
@@ -176,14 +177,14 @@ public class RepairOrderService {
         PricingInput input = mapPricingInput(order);
         BigDecimal finalPrice = priceCalculator.calculate(input.base(), input.context());
         order.complete(finalPrice, clock.instant());
-        return repository.save(order);
+        return save(order);
     }
 
     @Transactional
     public RepairOrder cancel(long orderId) {
         RepairOrder order = getOrder(orderId);
         order.cancel();
-        return repository.save(order);
+        return save(order);
     }
 
     public BigDecimal calculateBasePrice(long orderId) {
@@ -208,6 +209,16 @@ public class RepairOrderService {
                 discount.getPartsPercent()
         );
         return new PricingInput(base, context);
+    }
+
+    private RepairOrder save(RepairOrder order) {
+        try {
+            RepairOrder savedOrder = repository.save(order);
+            repository.flush();
+            return savedOrder;
+        } catch (ObjectOptimisticLockingFailureException exception) {
+            throw new ConcurrentOrderUpdateException(order.getId(), exception);
+        }
     }
 
     private static String normalizeVin(String vin) {

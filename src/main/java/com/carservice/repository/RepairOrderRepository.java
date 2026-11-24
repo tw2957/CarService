@@ -17,6 +17,8 @@ import java.util.Optional;
 public interface RepairOrderRepository {
     RepairOrder save(RepairOrder order);
 
+    void flush();
+
     Optional<RepairOrder> findById(Long id);
 
     List<RepairOrder> findAll();

@@ -15,6 +15,7 @@ import com.carservice.repository.memory.InMemoryRepairOrderRepository;
 import com.carservice.repository.memory.InMemoryMechanicRepository;
 import com.carservice.repository.MechanicRepository;
 import com.carservice.service.CarService;
+import com.carservice.service.ConcurrentOrderUpdateException;
 import com.carservice.service.OrderNotFoundException;
 import com.carservice.service.RepairOrderService;
 import com.carservice.service.RepairJobNotFoundException;
@@ -28,6 +29,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -43,6 +45,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
@@ -190,6 +194,31 @@ class RepairOrderServiceTest {
             // Then
             assertEquals(OrderStatus.DIAGNOSED, result.getStatus());
             verify(repository).save(order);
+        }
+
+        @Test
+        void translatesOptimisticLockFailureToConcurrentOrderUpdateException() {
+            // Given
+            RepairOrder order = mock(RepairOrder.class);
+            when(order.getId()).thenReturn(1L);
+            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            when(repository.save(order)).thenReturn(order);
+            doThrow(new ObjectOptimisticLockingFailureException(RepairOrder.class, 1L))
+                    .when(repository)
+                    .flush();
+
+            // When
+            ConcurrentOrderUpdateException exception = assertThrows(
+                    ConcurrentOrderUpdateException.class,
+                    () -> service.diagnose(1L)
+            );
+
+            // Then
+            assertEquals(
+                    "Repair order #1 was updated by another transaction; reload it and retry",
+                    exception.getMessage()
+            );
+            assertTrue(exception.getCause() instanceof ObjectOptimisticLockingFailureException);
         }
 
         @Test

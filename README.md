@@ -118,6 +118,10 @@ classDiagram
 
 `RepairOrderService` is the application layer. It loads orders, invokes domain operations, calculates prices through `PricingRuleEngine`, and saves successful changes. Domain validation remains in the domain objects rather than being duplicated in the service.
 
+## Concurrent order updates
+
+`RepairOrder` uses JPA `@Version` optimistic locking. When Hibernate updates an order, it includes the version read with the entity in the `UPDATE ... WHERE version = ?` condition and increments the version on success. If another transaction has already updated that row, the condition matches no row; Spring reports an optimistic-locking failure, which the service translates to `ConcurrentOrderUpdateException`.
+
 `RepairOrderRepository` defines storage and search behavior. `InMemoryRepairOrderRepository` provides the current implementation without a database.
 
 The pricing package is separate from the domain. `PriceBreakdown` represents parts and labor, `PricingContext` supplies commercial inputs, `PricingRule` transforms a breakdown, and `PricingRuleEngine` applies an ordered rule list followed by the minimum-price floor.

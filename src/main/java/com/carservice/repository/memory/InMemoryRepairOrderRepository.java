@@ -32,6 +32,10 @@ public final class InMemoryRepairOrderRepository implements RepairOrderRepositor
     }
 
     @Override
+    public void flush() {
+    }
+
+    @Override
     public Optional<RepairOrder> findById(Long id) {
         return Optional.ofNullable(orders.get(id));
     }

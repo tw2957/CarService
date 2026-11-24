@@ -9,6 +9,8 @@ import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
 import com.carservice.service.CarService;
+import com.carservice.service.ConcurrentOrderUpdateDemoService;
+import com.carservice.service.ConcurrentOrderUpdateException;
 import com.carservice.service.RepairOrderService;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
@@ -25,10 +27,16 @@ public class DemoRunner implements CommandLineRunner {
 
     private final CarService carService;
     private final RepairOrderService orderService;
+    private final ConcurrentOrderUpdateDemoService concurrentOrderUpdateDemo;
 
-    public DemoRunner(CarService carService, RepairOrderService orderService) {
+    public DemoRunner(
+            CarService carService,
+            RepairOrderService orderService,
+            ConcurrentOrderUpdateDemoService concurrentOrderUpdateDemo
+    ) {
         this.carService = carService;
         this.orderService = orderService;
+        this.concurrentOrderUpdateDemo = concurrentOrderUpdateDemo;
     }
 
     @Override
@@ -52,6 +60,7 @@ public class DemoRunner implements CommandLineRunner {
 
         demonstrateInvalidBatch(order);
         continueLifecycle(order, mechanic);
+        runConcurrentUpdateScenario();
         runUrgentSurchargeScenario();
         runCorporateDiscountScenario();
         runBusyMechanicScenario(mechanic);
@@ -204,6 +213,37 @@ public class DemoRunner implements CommandLineRunner {
         System.out.println("[OK] Base price: " + orderService.calculateBasePrice(order.getId()));
         System.out.println("[OK] Price with URGENT surcharge: "
                 + orderService.calculateFinalPrice(order.getId()));
+    }
+
+    private void runConcurrentUpdateScenario() {
+        RepairOrder order = findOrCreateOrder(
+                "DMO-LOCK-00000001",
+                "Concurrent Update Client",
+                "concurrent-update@example.com",
+                OrderPriority.NORMAL,
+                List.of()
+        );
+        if (order.getStatus() == OrderStatus.DIAGNOSED) {
+            System.out.printf(
+                    "[OK] Concurrent update conflict was already demonstrated: order #%d, status=%s%n",
+                    order.getId(),
+                    order.getStatus()
+            );
+            return;
+        }
+        if (order.getStatus() != OrderStatus.CREATED) {
+            throw new IllegalStateException(
+                    "Concurrent update demo order must be CREATED or DIAGNOSED, but was " + order.getStatus()
+            );
+        }
+
+        System.out.println("[SCENARIO] Reject a concurrent update to the same order");
+        try {
+            concurrentOrderUpdateDemo.demonstrate(order.getId());
+            System.out.println("[ERROR] Concurrent order update was unexpectedly accepted");
+        } catch (ConcurrentOrderUpdateException expected) {
+            System.out.println("[EXPECTED ERROR] " + expected.getMessage());
+        }
     }
 
     private void runCorporateDiscountScenario() {

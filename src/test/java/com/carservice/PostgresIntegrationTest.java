@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -28,8 +29,15 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -231,6 +239,75 @@ class PostgresIntegrationTest {
 
         // When / Then
         assertThrows(OrderNotFoundException.class, () -> orderService.getOrder(missingOrderId));
+    }
+
+    @Test
+    void concurrentUpdatesRejectTheSecondTransactionAndKeepTheFirstChange() throws Exception {
+        // Given
+        TestOrder testOrder = createOrder(OrderPriority.NORMAL);
+        Long orderId = testOrder.order().getId();
+        CountDownLatch bothTransactionsLoaded = new CountDownLatch(2);
+        CountDownLatch firstTransactionCommitted = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        try {
+            Future<?> firstTransaction = executor.submit(() -> {
+                transactionTemplate.executeWithoutResult(status -> {
+                    RepairOrder order = entityManager.find(RepairOrder.class, orderId);
+                    order.diagnose();
+                    bothTransactionsLoaded.countDown();
+                    awaitConcurrentTransaction(bothTransactionsLoaded);
+                });
+                firstTransactionCommitted.countDown();
+            });
+            Future<?> secondTransaction = executor.submit(() ->
+                    transactionTemplate.executeWithoutResult(status -> {
+                        RepairOrder order = entityManager.find(RepairOrder.class, orderId);
+                        order.cancel();
+                        bothTransactionsLoaded.countDown();
+                        awaitConcurrentTransaction(firstTransactionCommitted);
+                    })
+            );
+
+            // When
+            firstTransaction.get(15, TimeUnit.SECONDS);
+            ExecutionException conflict = assertThrows(
+                    ExecutionException.class,
+                    () -> secondTransaction.get(15, TimeUnit.SECONDS)
+            );
+
+            // Then
+            assertInstanceOf(ObjectOptimisticLockingFailureException.class, conflict.getCause());
+            assertEquals(
+                    "DIAGNOSED",
+                    jdbcTemplate.queryForObject(
+                            "SELECT status FROM repair_orders WHERE id = ?",
+                            String.class,
+                            orderId
+                    )
+            );
+            assertEquals(
+                    1L,
+                    jdbcTemplate.queryForObject(
+                            "SELECT version FROM repair_orders WHERE id = ?",
+                            Long.class,
+                            orderId
+                    )
+            );
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private static void awaitConcurrentTransaction(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out synchronizing concurrent transactions");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while synchronizing concurrent transactions", exception);
+        }
     }
 
     private TestOrder createOrder(OrderPriority priority) {
