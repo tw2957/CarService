@@ -57,13 +57,13 @@ Run the full test suite:
 mvn clean test
 ```
 
-Compile and run the console demo:
+Run the application and its Spring-managed console demo:
 
 ```bash
-mvn compile exec:java
+mvn spring-boot:run
 ```
 
-In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21+ SDK, then run `com.carservice.demo.CarServiceDemo` using the Run action.
+In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21+ SDK, then run `com.carservice.CarServiceApplication` using the Run action. The Spring `DemoRunner` demonstrates persisted order creation and lifecycle behavior.
 
 ## Package structure
 
@@ -71,9 +71,9 @@ In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21
 - `com.carservice.domain.enums` — order status and priority enumerations.
 - `com.carservice.service` — client/car/mechanic registry, application orchestration, and missing-order exception.
 - `com.carservice.repository` — repair-order repository contract.
-- `com.carservice.repository.memory` — `LinkedHashMap`-based in-memory repair-order storage.
+- `com.carservice.repository.memory` — in-memory repositories used by unit tests.
 - `com.carservice.pricing` — immutable pricing values, pricing context, calculator, and pricing rules.
-- `com.carservice.demo` — console scenarios and manual dependency wiring.
+- `com.carservice.demo` — Spring-managed console scenarios.
 - `src/test/java` — JUnit 5 and Mockito tests for the domain, pricing, repository, and application service.
 
 ## Class diagram
