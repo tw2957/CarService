@@ -8,6 +8,9 @@ import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
+import com.carservice.repository.memory.InMemoryCarRepository;
+import com.carservice.repository.memory.InMemoryClientRepository;
+import com.carservice.repository.memory.InMemoryMechanicRepository;
 import com.carservice.service.CarService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -266,7 +269,11 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateVin() {
         // Given
-        CarService service = new CarService();
+        CarService service = new CarService(
+                new InMemoryClientRepository(),
+                new InMemoryCarRepository(),
+                new InMemoryMechanicRepository()
+        );
         Client owner = TestFixtures.client();
         Car first = TestFixtures.car(owner);
         Car duplicate = new Car(first.getVin(), "Other", "Model", 2021, owner);
@@ -286,7 +293,11 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateClientId() {
         // Given
-        CarService service = new CarService();
+        CarService service = new CarService(
+                new InMemoryClientRepository(),
+                new InMemoryCarRepository(),
+                new InMemoryMechanicRepository()
+        );
         Client first = TestFixtures.client();
         Client duplicate = new Client(1L, "Duplicate", "+380501234568", "duplicate@example.com");
         service.registerClient(first);
@@ -304,7 +315,11 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateMechanicId() {
         // Given
-        CarService service = new CarService();
+        CarService service = new CarService(
+                new InMemoryClientRepository(),
+                new InMemoryCarRepository(),
+                new InMemoryMechanicRepository()
+        );
         Mechanic first = TestFixtures.mechanic();
         Mechanic duplicate = new Mechanic(1L, "Duplicate Mechanic", "Specialist");
         service.registerMechanic(first);
@@ -322,7 +337,11 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsCarWithUnregisteredOwner() {
         // Given
-        CarService service = new CarService();
+        CarService service = new CarService(
+                new InMemoryClientRepository(),
+                new InMemoryCarRepository(),
+                new InMemoryMechanicRepository()
+        );
         Client owner = TestFixtures.client();
         Car car = TestFixtures.car(owner);
 

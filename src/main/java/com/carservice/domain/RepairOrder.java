@@ -194,11 +194,20 @@ public class RepairOrder {
 
     public void complete() {
         requireStatus(OrderStatus.IN_PROGRESS, "Only an in-progress order can be completed");
+        validateJobsCompleted();
+        status = OrderStatus.COMPLETED;
+        completedAt = Instant.now();
+    }
+
+    public void validateForCompletion() {
+        requireStatus(OrderStatus.IN_PROGRESS, "Only an in-progress order can be completed");
+        validateJobsCompleted();
+    }
+
+    private void validateJobsCompleted() {
         if (jobs.stream().anyMatch(job -> !job.isCompleted())) {
             throw new IllegalStateException("All repair jobs must be completed first");
         }
-        status = OrderStatus.COMPLETED;
-        completedAt = Instant.now();
     }
 
     public void complete(BigDecimal finalPrice) {

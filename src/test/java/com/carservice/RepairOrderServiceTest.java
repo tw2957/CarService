@@ -17,6 +17,7 @@ import com.carservice.repository.MechanicRepository;
 import com.carservice.service.CarService;
 import com.carservice.service.OrderNotFoundException;
 import com.carservice.service.RepairOrderService;
+import com.carservice.service.RepairJobNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class RepairOrderServiceTest {
@@ -73,8 +75,12 @@ class RepairOrderServiceTest {
 
         @BeforeEach
         void setUp() {
-            carService = new CarService();
             mechanicRepository = new InMemoryMechanicRepository();
+            carService = new CarService(
+                    new com.carservice.repository.memory.InMemoryClientRepository(),
+                    new com.carservice.repository.memory.InMemoryCarRepository(),
+                    mechanicRepository
+            );
             service = new RepairOrderService(
                     repository, carService, calculator("0.00"), mechanicRepository, Clock.systemUTC()
             );
@@ -110,7 +116,6 @@ class RepairOrderServiceTest {
 
             // Then
             assertTrue(exception.getMessage().contains("No registered car found"));
-            verify(repository, never()).nextId();
             verify(repository, never()).save(any());
         }
 
@@ -130,7 +135,6 @@ class RepairOrderServiceTest {
 
             // Then
             assertEquals("Order priority must not be null", exception.getMessage());
-            verify(repository, never()).nextId();
             verify(repository, never()).save(any());
         }
 
@@ -175,6 +179,71 @@ class RepairOrderServiceTest {
 
             // Then
             assertEquals(OrderStatus.DIAGNOSED, result.getStatus());
+            verify(repository).save(order);
+        }
+
+        @Test
+        void completeMissingOrderThrowsAndNeverSaves() {
+            // Given
+            when(repository.findById(9999L)).thenReturn(Optional.empty());
+
+            // When
+            assertThrows(OrderNotFoundException.class, () -> service.complete(9999L));
+
+            // Then
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        void completeWithIncompleteJobsNeverReloadsOrSaves() {
+            // Given
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            RepairJob job = TestFixtures.job(BigDecimal.ZERO, new BigDecimal("10.00"));
+            order.addJob(job);
+            order.diagnose();
+            order.approve();
+            Mechanic mechanic = TestFixtures.mechanic();
+            mechanicRepository.save(mechanic);
+            order.assignMechanic(mechanic);
+            order.startProgress();
+            when(repository.findById(1L)).thenReturn(Optional.of(order));
+
+            // When
+            IllegalStateException exception = assertThrows(
+                    IllegalStateException.class,
+                    () -> service.complete(1L)
+            );
+
+            // Then
+            assertEquals("All repair jobs must be completed first", exception.getMessage());
+            verify(repository, times(1)).findById(1L);
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        void completeLoadsOnceCalculatesAndSavesOnce() {
+            // Given
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            RepairJob job = TestFixtures.job(new BigDecimal("35.00"), new BigDecimal("80.00"));
+            order.addJob(job);
+            order.diagnose();
+            order.approve();
+            Mechanic mechanic = TestFixtures.mechanic();
+            mechanicRepository.save(mechanic);
+            order.assignMechanic(mechanic);
+            order.startProgress();
+            order.completeJob(job.getId());
+            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            when(repository.save(any(RepairOrder.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            // When
+            RepairOrder result = service.complete(1L);
+
+            // Then
+            assertEquals(OrderStatus.COMPLETED, result.getStatus());
+            assertEquals(new BigDecimal("115.00"), result.getFinalPrice());
+            verify(repository, times(1)).findById(1L);
             verify(repository).save(order);
         }
 
@@ -448,7 +517,17 @@ class RepairOrderServiceTest {
         RepairJob job = TestFixtures.job(BigDecimal.ZERO, new BigDecimal("10.00"));
 
         // When
-        assertThrows(IllegalStateException.class, () -> fixture.invokeModification(order, modification, job));
+        if (modification == Modification.COMPLETE_JOB) {
+            assertThrows(
+                    RepairJobNotFoundException.class,
+                    () -> fixture.invokeModification(order, modification, job)
+            );
+        } else {
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> fixture.invokeModification(order, modification, job)
+            );
+        }
 
         // Then
         assertEquals(terminalStatus, fixture.service.getOrder(order.getId()).getStatus());

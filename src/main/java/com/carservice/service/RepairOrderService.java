@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Service
+@Transactional(readOnly = true)
 public class RepairOrderService {
     private final RepairOrderRepository repository;
     private final CarService carService;
@@ -42,6 +43,10 @@ public class RepairOrderService {
         this.clock = requireNonNull(clock, "Clock");
     }
 
+    /**
+     * Creates an order in a write transaction.
+     */
+    @Transactional
     public RepairOrder createOrder(String vin, OrderPriority priority) {
         RepairOrder.requirePriority(priority);
         Optional<Car> registeredCar = carService.findCarByVin(vin);
@@ -65,29 +70,31 @@ public class RepairOrderService {
         if (normalizedVin.isEmpty()) {
             return List.of();
         }
-        return repository.findAll().stream()
-                .filter(order -> order.getCar().getVin().equals(normalizedVin))
-                .toList();
+        return repository.findByCarVin(normalizedVin);
     }
 
+    @Transactional
     public RepairOrder addJob(long orderId, RepairJob job) {
         RepairOrder order = getOrder(orderId);
         order.addJob(job);
         return repository.save(order);
     }
 
+    @Transactional
     public RepairOrder diagnose(long orderId) {
         RepairOrder order = getOrder(orderId);
         order.diagnose();
         return repository.save(order);
     }
 
+    @Transactional
     public RepairOrder approve(long orderId) {
         RepairOrder order = getOrder(orderId);
         order.approve();
         return repository.save(order);
     }
 
+    @Transactional
     public RepairOrder assignMechanic(long orderId, long mechanicId) {
         RepairOrder order = getOrder(orderId);
         Mechanic mechanic = mechanicRepository.findById(mechanicId)
@@ -96,33 +103,44 @@ public class RepairOrderService {
         return repository.save(order);
     }
 
+    @Transactional
     public RepairOrder startProgress(long orderId) {
         RepairOrder order = getOrder(orderId);
         order.startProgress();
         return repository.save(order);
     }
 
+    @Transactional
     public RepairOrder completeJob(long orderId, long jobId) {
         RepairOrder order = getOrder(orderId);
-        if (order.getStatus() != OrderStatus.IN_PROGRESS) {
-            order.completeJob(jobId);
-            return repository.save(order);
-        }
-        if (order.getJobs().stream().noneMatch(job -> job.getId() != null && job.getId() == jobId)) {
-            throw new RepairJobNotFoundException(jobId);
-        }
+        order.getJobs().stream()
+                .filter(job -> job.getId() != null && job.getId() == jobId)
+                .findFirst()
+                .orElseThrow(() -> new RepairJobNotFoundException(jobId));
         order.completeJob(jobId);
         return repository.save(order);
     }
 
+    /**
+     * Completes an order in one write transaction:
+     * load it, validate completion through the domain, calculate the commercial price,
+     * and persist the final price, status and completion time together.
+     *
+     * <p>Any unchecked exception from loading, domain validation, pricing or persistence
+     * rolls the transaction back. In particular, an unknown order or incomplete jobs
+     * cause no save or partial database change.</p>
+     */
     @Transactional
     public RepairOrder complete(long orderId) {
         RepairOrder order = getOrder(orderId);
-        BigDecimal finalPrice = calculateFinalPrice(orderId);
+        order.validateForCompletion();
+        PricingInput input = mapPricingInput(order);
+        BigDecimal finalPrice = priceCalculator.calculate(input.base(), input.context());
         order.complete(finalPrice, clock.instant());
         return repository.save(order);
     }
 
+    @Transactional
     public RepairOrder cancel(long orderId) {
         RepairOrder order = getOrder(orderId);
         order.cancel();

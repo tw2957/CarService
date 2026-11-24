@@ -15,7 +15,6 @@ public final class InMemoryRepairOrderRepository implements RepairOrderRepositor
     private final Map<Long, RepairOrder> orders = new HashMap<>();
     private long sequence = 1;
 
-    @Override
     public long nextId() {
         return sequence++;
     }
@@ -49,6 +48,16 @@ public final class InMemoryRepairOrderRepository implements RepairOrderRepositor
         }
         return orders.values().stream()
                 .filter(order -> order.getStatus() == status)
+                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
+    }
+
+    @Override
+    public List<RepairOrder> findByCarVin(String vin) {
+        if (vin == null || vin.isBlank()) {
+            return List.of();
+        }
+        return orders.values().stream()
+                .filter(order -> vin.equals(order.getCar().getVin()))
                 .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
     }
 

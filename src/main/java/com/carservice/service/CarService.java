@@ -29,14 +29,6 @@ public class CarService {
         this.mechanicRepository = requireNonNull(mechanicRepository, "Mechanic repository");
     }
 
-    public CarService() {
-        this(
-                new com.carservice.repository.memory.InMemoryClientRepository(),
-                new com.carservice.repository.memory.InMemoryCarRepository(),
-                new com.carservice.repository.memory.InMemoryMechanicRepository()
-        );
-    }
-
     public void registerClient(Client client) {
         Client registeredClient = requireNonNull(client, "Client");
         if (clientRepository.findById(registeredClient.getId()).isPresent()) {
