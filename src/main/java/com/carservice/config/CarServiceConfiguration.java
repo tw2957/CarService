@@ -4,9 +4,9 @@ import com.carservice.pricing.ClientDiscountRule;
 import com.carservice.pricing.PricingRule;
 import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
-import com.carservice.repository.CarRepository;
-import com.carservice.repository.ClientRepository;
-import com.carservice.repository.MechanicRepository;
+import com.carservice.manager.CarManager;
+import com.carservice.manager.ClientManager;
+import com.carservice.manager.MechanicManager;
 import com.carservice.service.CarService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,10 +33,10 @@ public class CarServiceConfiguration {
 
     @Bean
     public CarService carService(
-            ClientRepository clientRepository,
-            CarRepository carRepository,
-            MechanicRepository mechanicRepository
+            ClientManager clientManager,
+            CarManager carManager,
+            MechanicManager mechanicManager
     ) {
-        return new CarService(clientRepository, carRepository, mechanicRepository);
+        return new CarService(clientManager, carManager, mechanicManager);
     }
 }

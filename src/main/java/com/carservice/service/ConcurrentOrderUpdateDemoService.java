@@ -1,7 +1,7 @@
 package com.carservice.service;
 
 import com.carservice.domain.RepairOrder;
-import com.carservice.repository.RepairOrderRepository;
+import com.carservice.manager.RepairOrderManager;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -19,14 +19,14 @@ import java.util.concurrent.TimeoutException;
 public class ConcurrentOrderUpdateDemoService {
     private static final long TRANSACTION_TIMEOUT_SECONDS = 10;
 
-    private final RepairOrderRepository repository;
+    private final RepairOrderManager repairOrderManager;
     private final TransactionTemplate transactionTemplate;
 
     public ConcurrentOrderUpdateDemoService(
-            RepairOrderRepository repository,
+            RepairOrderManager repairOrderManager,
             PlatformTransactionManager transactionManager
     ) {
-        this.repository = repository;
+        this.repairOrderManager = repairOrderManager;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -56,7 +56,7 @@ public class ConcurrentOrderUpdateDemoService {
         transactionTemplate.executeWithoutResult(status -> {
             RepairOrder order = findOrder(orderId);
             order.diagnose();
-            repository.save(order);
+            repairOrderManager.save(order);
             await(secondTransactionLoaded);
         });
         firstTransactionCommitted.countDown();
@@ -70,14 +70,14 @@ public class ConcurrentOrderUpdateDemoService {
         transactionTemplate.executeWithoutResult(status -> {
             RepairOrder order = findOrder(orderId);
             order.cancel();
-            repository.save(order);
+            repairOrderManager.save(order);
             secondTransactionLoaded.countDown();
             await(firstTransactionCommitted);
         });
     }
 
     private RepairOrder findOrder(long orderId) {
-        return repository.findById(orderId).orElseThrow(() -> new OrderNotFoundException(orderId));
+        return repairOrderManager.getById(orderId);
     }
 
     private static void await(CountDownLatch latch) {

@@ -122,7 +122,21 @@ classDiagram
 
 `RepairOrder` uses JPA `@Version` optimistic locking. When Hibernate updates an order, it includes the version read with the entity in the `UPDATE ... WHERE version = ?` condition and increments the version on success. If another transaction has already updated that row, the condition matches no row; Spring reports an optimistic-locking failure, which the service translates to `ConcurrentOrderUpdateException`.
 
-`RepairOrderRepository` defines storage and search behavior. `InMemoryRepairOrderRepository` provides the current implementation without a database.
+`RepairOrderRepository` defines storage and search behavior. `InMemoryRepairOrderRepository` provides the current implementation without a database. The Spring Data JPA repositories declare read queries explicitly with JPQL or native SQL.
+
+The application separates use cases from persistence access:
+
+```text
+Service (use cases and transaction boundaries)
+        ↓
+Manager (aggregate loading/saving, existence checks, not-found handling)
+        ↓
+Repository (@Query data access)
+        ↓
+PostgreSQL
+```
+
+Services depend on managers rather than repositories. Managers return domain objects and keep repository details and not-found handling out of the use-case orchestration.
 
 The pricing package is separate from the domain. `PriceBreakdown` represents parts and labor, `PricingContext` supplies commercial inputs, `PricingRule` transforms a breakdown, and `PricingRuleEngine` applies an ordered rule list followed by the minimum-price floor.
 

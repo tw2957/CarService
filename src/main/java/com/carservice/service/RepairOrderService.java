@@ -7,11 +7,11 @@ import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
+import com.carservice.manager.MechanicManager;
+import com.carservice.manager.RepairOrderManager;
 import com.carservice.pricing.PriceBreakdown;
 import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRuleEngine;
-import com.carservice.repository.RepairOrderRepository;
-import com.carservice.repository.MechanicRepository;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,23 +31,23 @@ public class RepairOrderService {
     ) {
     }
 
-    private final RepairOrderRepository repository;
+    private final RepairOrderManager repairOrderManager;
     private final CarService carService;
     private final PricingRuleEngine priceCalculator;
-    private final MechanicRepository mechanicRepository;
+    private final MechanicManager mechanicManager;
     private final Clock clock;
 
     public RepairOrderService(
-            RepairOrderRepository repository,
+            RepairOrderManager repairOrderManager,
             CarService carService,
             PricingRuleEngine priceCalculator,
-            MechanicRepository mechanicRepository,
+            MechanicManager mechanicManager,
             Clock clock
     ) {
-        this.repository = requireNonNull(repository, "Repair order repository");
+        this.repairOrderManager = requireNonNull(repairOrderManager, "Repair order manager");
         this.carService = requireNonNull(carService, "Car service");
         this.priceCalculator = requireNonNull(priceCalculator, "Price calculator");
-        this.mechanicRepository = requireNonNull(mechanicRepository, "Mechanic repository");
+        this.mechanicManager = requireNonNull(mechanicManager, "Mechanic manager");
         this.clock = requireNonNull(clock, "Clock");
     }
 
@@ -66,11 +66,11 @@ public class RepairOrderService {
     }
 
     public RepairOrder getOrder(long id) {
-        return repository.findById(id).orElseThrow(() -> new OrderNotFoundException(id));
+        return repairOrderManager.getById(id);
     }
 
     public List<RepairOrder> findByStatus(OrderStatus status) {
-        return repository.findByStatus(status);
+        return repairOrderManager.findByStatus(status);
     }
 
     public List<RepairOrder> findByCarVin(String vin) {
@@ -78,7 +78,7 @@ public class RepairOrderService {
         if (normalizedVin.isEmpty()) {
             return List.of();
         }
-        return repository.findByCarVin(normalizedVin);
+        return repairOrderManager.findByCarVin(normalizedVin);
     }
 
     @Transactional
@@ -137,8 +137,7 @@ public class RepairOrderService {
     @Transactional
     public RepairOrder assignMechanic(long orderId, long mechanicId) {
         RepairOrder order = getOrder(orderId);
-        Mechanic mechanic = mechanicRepository.findById(mechanicId)
-                .orElseThrow(() -> new MechanicNotFoundException(mechanicId));
+        Mechanic mechanic = mechanicManager.getById(mechanicId);
         order.assignMechanic(mechanic);
         return save(order);
     }
@@ -213,9 +212,7 @@ public class RepairOrderService {
 
     private RepairOrder save(RepairOrder order) {
         try {
-            RepairOrder savedOrder = repository.save(order);
-            repository.flush();
-            return savedOrder;
+            return repairOrderManager.saveAndFlush(order);
         } catch (ObjectOptimisticLockingFailureException exception) {
             throw new ConcurrentOrderUpdateException(order.getId(), exception);
         }

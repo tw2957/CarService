@@ -7,6 +7,12 @@ import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
 import com.carservice.repository.CarRepository;
+import com.carservice.repository.ClientOrderTotal;
+import com.carservice.repository.JpaCarRepository;
+import com.carservice.repository.JpaClientRepository;
+import com.carservice.repository.JpaMechanicRepository;
+import com.carservice.repository.JpaRepairOrderRepository;
+import com.carservice.repository.OrderStatusCount;
 import com.carservice.service.CarService;
 import com.carservice.service.OrderNotFoundException;
 import com.carservice.service.RepairOrderService;
@@ -63,6 +69,18 @@ class PostgresIntegrationTest {
 
     @Autowired
     private CarRepository carRepository;
+
+    @Autowired
+    private JpaCarRepository jpaCarRepository;
+
+    @Autowired
+    private JpaClientRepository clientRepository;
+
+    @Autowired
+    private JpaMechanicRepository mechanicJpaRepository;
+
+    @Autowired
+    private JpaRepairOrderRepository jpaRepairOrderRepository;
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -297,6 +315,63 @@ class PostgresIntegrationTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void explicitJpqlAndNativeQueriesReturnExpectedRowsAndReports() {
+        // Given
+        TestOrder completed = createOrder(OrderPriority.NORMAL);
+        RepairOrder order = orderService.addJobs(
+                completed.order().getId(),
+                List.of(jobRequest("Reportable work", "30.00", "20.00"))
+        );
+        orderService.diagnose(order.getId());
+        orderService.approve(order.getId());
+        orderService.assignMechanic(order.getId(), completed.mechanic().getId());
+        orderService.startProgress(order.getId());
+        orderService.completeJob(
+                order.getId(),
+                orderService.getOrder(order.getId()).getJobs().get(0).getId()
+        );
+        orderService.complete(order.getId());
+
+        TestOrder created = createOrder(OrderPriority.NORMAL);
+
+        // When / Then: explicit JPQL entity queries
+        assertTrue(jpaCarRepository.findById(completed.car().getId()).isPresent());
+        assertTrue(jpaCarRepository.findByVin(completed.car().getVin()).isPresent());
+        assertEquals(2, jpaCarRepository.findAll().size());
+
+        assertTrue(clientRepository.findById(completed.client().getId()).isPresent());
+        assertEquals(2, clientRepository.findAll().size());
+
+        assertTrue(mechanicJpaRepository.findById(completed.mechanic().getId()).isPresent());
+        assertEquals(2, mechanicJpaRepository.findAll().size());
+
+        assertTrue(jpaRepairOrderRepository.findById(order.getId()).isPresent());
+        assertEquals(2, jpaRepairOrderRepository.findAll().size());
+        assertEquals(1, jpaRepairOrderRepository.findByStatus(OrderStatus.COMPLETED).size());
+        assertEquals(1, jpaRepairOrderRepository.findByStatus(OrderStatus.CREATED).size());
+        assertEquals(1, jpaRepairOrderRepository.findByCarVin(completed.car().getVin()).size());
+
+        // Then: native SQL reports
+        OrderStatusCount completedCount = jpaRepairOrderRepository.reportOrderCountsByStatus().stream()
+                .filter(row -> OrderStatus.COMPLETED.name().equals(row.getStatus()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(1L, completedCount.getOrderCount());
+
+        ClientOrderTotal completedTotal = jpaRepairOrderRepository.reportTotalFinalPriceByClient().stream()
+                .filter(row -> row.getClientId().equals(completed.client().getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(0, new BigDecimal("50.00").compareTo(completedTotal.getTotalFinalPrice()));
+
+        ClientOrderTotal createdTotal = jpaRepairOrderRepository.reportTotalFinalPriceByClient().stream()
+                .filter(row -> row.getClientId().equals(created.client().getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(0, BigDecimal.ZERO.compareTo(createdTotal.getTotalFinalPrice()));
     }
 
     private static void awaitConcurrentTransaction(CountDownLatch latch) {

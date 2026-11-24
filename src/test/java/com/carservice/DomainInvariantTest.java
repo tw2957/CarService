@@ -8,6 +8,9 @@ import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
+import com.carservice.manager.CarManager;
+import com.carservice.manager.ClientManager;
+import com.carservice.manager.MechanicManager;
 import com.carservice.repository.memory.InMemoryCarRepository;
 import com.carservice.repository.memory.InMemoryClientRepository;
 import com.carservice.repository.memory.InMemoryMechanicRepository;
@@ -220,11 +223,7 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateVin() {
         // Given
-        CarService service = new CarService(
-                new InMemoryClientRepository(),
-                new InMemoryCarRepository(),
-                new InMemoryMechanicRepository()
-        );
+        CarService service = inMemoryCarService();
         Client owner = TestFixtures.client();
         Car first = TestFixtures.car(owner);
         Car duplicate = new Car(first.getVin(), "Other", "Model", 2021, owner);
@@ -244,11 +243,7 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateClientId() {
         // Given
-        CarService service = new CarService(
-                new InMemoryClientRepository(),
-                new InMemoryCarRepository(),
-                new InMemoryMechanicRepository()
-        );
+        CarService service = inMemoryCarService();
         Client first = TestFixtures.client();
         Client saved = service.registerClient(first);
 
@@ -265,11 +260,7 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateMechanicId() {
         // Given
-        CarService service = new CarService(
-                new InMemoryClientRepository(),
-                new InMemoryCarRepository(),
-                new InMemoryMechanicRepository()
-        );
+        CarService service = inMemoryCarService();
         Mechanic first = TestFixtures.mechanic();
         Mechanic saved = service.registerMechanic(first);
 
@@ -286,11 +277,7 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsCarWithUnregisteredOwner() {
         // Given
-        CarService service = new CarService(
-                new InMemoryClientRepository(),
-                new InMemoryCarRepository(),
-                new InMemoryMechanicRepository()
-        );
+        CarService service = inMemoryCarService();
         Client owner = TestFixtures.client();
         Car car = TestFixtures.car(owner);
 
@@ -364,5 +351,13 @@ class DomainInvariantTest {
         assertEquals("Repair job does not belong to this order", exception.getMessage());
         assertFalse(firstJob.isCompleted());
         assertFalse(secondJob.isCompleted());
+    }
+
+    private static CarService inMemoryCarService() {
+        return new CarService(
+                new ClientManager(new InMemoryClientRepository()),
+                new CarManager(new InMemoryCarRepository()),
+                new MechanicManager(new InMemoryMechanicRepository())
+        );
     }
 }

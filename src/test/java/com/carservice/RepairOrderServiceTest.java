@@ -10,10 +10,14 @@ import com.carservice.domain.enums.OrderStatus;
 import com.carservice.pricing.ClientDiscountRule;
 import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
-import com.carservice.repository.RepairOrderRepository;
+import com.carservice.manager.CarManager;
+import com.carservice.manager.ClientManager;
+import com.carservice.manager.MechanicManager;
+import com.carservice.manager.RepairOrderManager;
 import com.carservice.repository.memory.InMemoryRepairOrderRepository;
 import com.carservice.repository.memory.InMemoryMechanicRepository;
-import com.carservice.repository.MechanicRepository;
+import com.carservice.repository.memory.InMemoryCarRepository;
+import com.carservice.repository.memory.InMemoryClientRepository;
 import com.carservice.service.CarService;
 import com.carservice.service.ConcurrentOrderUpdateException;
 import com.carservice.service.OrderNotFoundException;
@@ -34,7 +38,6 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -81,22 +84,23 @@ class RepairOrderServiceTest {
     @Nested
     class RepositoryInteractionTests {
         @Mock
-        private RepairOrderRepository repository;
-
+        private RepairOrderManager repairOrderManager;
         private CarService carService;
         private RepairOrderService service;
-        private MechanicRepository mechanicRepository;
+        private MechanicManager mechanicManager;
+        private InMemoryMechanicRepository mechanicRepository;
 
         @BeforeEach
         void setUp() {
             mechanicRepository = new InMemoryMechanicRepository();
+            mechanicManager = new MechanicManager(mechanicRepository);
             carService = new CarService(
-                    new com.carservice.repository.memory.InMemoryClientRepository(),
-                    new com.carservice.repository.memory.InMemoryCarRepository(),
-                    mechanicRepository
+                    new ClientManager(new InMemoryClientRepository()),
+                    new CarManager(new InMemoryCarRepository()),
+                    mechanicManager
             );
             service = new RepairOrderService(
-                    repository, carService, calculator("0.00"), mechanicRepository, Clock.systemUTC()
+                    repairOrderManager, carService, calculator("0.00"), mechanicManager, Clock.systemUTC()
             );
         }
 
@@ -107,7 +111,7 @@ class RepairOrderServiceTest {
             Car car = TestFixtures.car(client);
             carService.registerClient(client);
             carService.registerCar(car);
-            when(repository.save(any(RepairOrder.class)))
+            when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
 
             // When
@@ -115,7 +119,7 @@ class RepairOrderServiceTest {
 
             // Then
             assertNull(result.getId());
-            verify(repository).save(result);
+            verify(repairOrderManager).saveAndFlush(result);
         }
 
         @Test
@@ -130,7 +134,7 @@ class RepairOrderServiceTest {
 
             // Then
             assertTrue(exception.getMessage().contains("No registered car found"));
-            verify(repository, never()).save(any());
+            verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
         @Test
@@ -149,13 +153,13 @@ class RepairOrderServiceTest {
 
             // Then
             assertEquals("Order priority must not be null", exception.getMessage());
-            verify(repository, never()).save(any());
+            verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
         @Test
         void getOrderForMissingIdThrowsOrderNotFoundException() {
             // Given
-            when(repository.findById(9999L)).thenReturn(Optional.empty());
+            when(repairOrderManager.getById(9999L)).thenThrow(new OrderNotFoundException(9999L));
 
             // When
             OrderNotFoundException exception = assertThrows(
@@ -171,21 +175,21 @@ class RepairOrderServiceTest {
         void failedDomainOperationDoesNotSave() {
             // Given
             RepairOrder emptyOrder = registeredOrder(1L, OrderPriority.NORMAL);
-            when(repository.findById(1L)).thenReturn(Optional.of(emptyOrder));
+            when(repairOrderManager.getById(1L)).thenReturn(emptyOrder);
 
             // When
             assertThrows(IllegalStateException.class, () -> service.approve(1L));
 
             // Then
-            verify(repository, never()).save(any());
+            verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
         @Test
         void successfulDomainOperationSavesExactlyOnce() {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
-            when(repository.findById(1L)).thenReturn(Optional.of(order));
-            when(repository.save(any(RepairOrder.class)))
+            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
 
             // When
@@ -193,7 +197,7 @@ class RepairOrderServiceTest {
 
             // Then
             assertEquals(OrderStatus.DIAGNOSED, result.getStatus());
-            verify(repository).save(order);
+            verify(repairOrderManager).saveAndFlush(order);
         }
 
         @Test
@@ -201,11 +205,10 @@ class RepairOrderServiceTest {
             // Given
             RepairOrder order = mock(RepairOrder.class);
             when(order.getId()).thenReturn(1L);
-            when(repository.findById(1L)).thenReturn(Optional.of(order));
-            when(repository.save(order)).thenReturn(order);
+            when(repairOrderManager.getById(1L)).thenReturn(order);
             doThrow(new ObjectOptimisticLockingFailureException(RepairOrder.class, 1L))
-                    .when(repository)
-                    .flush();
+                    .when(repairOrderManager)
+                    .saveAndFlush(order);
 
             // When
             ConcurrentOrderUpdateException exception = assertThrows(
@@ -224,13 +227,13 @@ class RepairOrderServiceTest {
         @Test
         void completeMissingOrderThrowsAndNeverSaves() {
             // Given
-            when(repository.findById(9999L)).thenReturn(Optional.empty());
+            when(repairOrderManager.getById(9999L)).thenThrow(new OrderNotFoundException(9999L));
 
             // When
             assertThrows(OrderNotFoundException.class, () -> service.complete(9999L));
 
             // Then
-            verify(repository, never()).save(any());
+            verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
         @Test
@@ -245,7 +248,7 @@ class RepairOrderServiceTest {
             mechanicRepository.save(mechanic);
             order.assignMechanic(mechanic);
             order.startProgress();
-            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            when(repairOrderManager.getById(1L)).thenReturn(order);
 
             // When
             IllegalStateException exception = assertThrows(
@@ -255,8 +258,8 @@ class RepairOrderServiceTest {
 
             // Then
             assertEquals("All repair jobs must be completed first", exception.getMessage());
-            verify(repository, times(1)).findById(1L);
-            verify(repository, never()).save(any());
+            verify(repairOrderManager, times(1)).getById(1L);
+            verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
         @Test
@@ -273,8 +276,8 @@ class RepairOrderServiceTest {
             order.startProgress();
             setJobId(job, 100L);
             order.completeJob(job.getId());
-            when(repository.findById(1L)).thenReturn(Optional.of(order));
-            when(repository.save(any(RepairOrder.class)))
+            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
 
             // When
@@ -283,16 +286,16 @@ class RepairOrderServiceTest {
             // Then
             assertEquals(OrderStatus.COMPLETED, result.getStatus());
             assertEquals(new BigDecimal("115.00"), result.getFinalPrice());
-            verify(repository, times(1)).findById(1L);
-            verify(repository).save(order);
+            verify(repairOrderManager, times(1)).getById(1L);
+            verify(repairOrderManager).saveAndFlush(order);
         }
 
         @Test
         void addJobsSuccessAddsBatchAndSavesOnce() {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
-            when(repository.findById(1L)).thenReturn(Optional.of(order));
-            when(repository.save(any(RepairOrder.class)))
+            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
             List<RepairOrderService.JobRequest> requests = List.of(
                     new RepairOrderService.JobRequest(
@@ -314,14 +317,14 @@ class RepairOrderServiceTest {
             assertEquals(2, result.getJobs().size());
             assertEquals("Engine diagnostics", result.getJobs().get(0).getDescription());
             assertEquals("Oil and filter replacement", result.getJobs().get(1).getDescription());
-            verify(repository).save(order);
+            verify(repairOrderManager).saveAndFlush(order);
         }
 
         @Test
         void addJobsInvalidElementThrowsAndNeverSaves() {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
-            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            when(repairOrderManager.getById(1L)).thenReturn(order);
             List<RepairOrderService.JobRequest> requests = List.of(
                     new RepairOrderService.JobRequest(
                             "Valid job",
@@ -344,7 +347,7 @@ class RepairOrderServiceTest {
             // Then
             assertTrue(exception.getMessage().contains("must not be negative"));
             assertTrue(order.getJobs().isEmpty());
-            verify(repository, never()).save(any());
+            verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
         @Test
@@ -352,7 +355,7 @@ class RepairOrderServiceTest {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
             order.cancel();
-            when(repository.findById(1L)).thenReturn(Optional.of(order));
+            when(repairOrderManager.getById(1L)).thenReturn(order);
             List<RepairOrderService.JobRequest> requests = List.of(
                     new RepairOrderService.JobRequest(
                             "Valid job",
@@ -373,7 +376,7 @@ class RepairOrderServiceTest {
                     exception.getMessage()
             );
             assertTrue(order.getJobs().isEmpty());
-            verify(repository, never()).save(any());
+            verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
         private RepairOrder registeredOrder(long id, OrderPriority priority) {
@@ -736,19 +739,21 @@ class RepairOrderServiceTest {
 
     private static final class RealServiceFixture {
         private final InMemoryMechanicRepository mechanicRepository = new InMemoryMechanicRepository();
-        private final com.carservice.repository.memory.InMemoryClientRepository clientRepository =
-                new com.carservice.repository.memory.InMemoryClientRepository();
-        private final com.carservice.repository.memory.InMemoryCarRepository carRepository =
-                new com.carservice.repository.memory.InMemoryCarRepository();
+        private final MechanicManager mechanicManager = new MechanicManager(mechanicRepository);
+        private final InMemoryClientRepository clientRepository = new InMemoryClientRepository();
+        private final InMemoryCarRepository carRepository = new InMemoryCarRepository();
         private final CarService carService = new CarService(
-                clientRepository, carRepository, mechanicRepository
+                new ClientManager(clientRepository),
+                new CarManager(carRepository),
+                mechanicManager
         );
         private final InMemoryRepairOrderRepository repository = new InMemoryRepairOrderRepository();
+        private final RepairOrderManager repairOrderManager = new RepairOrderManager(repository);
         private final RepairOrderService service = new RepairOrderService(
-                repository,
+                repairOrderManager,
                 carService,
                 calculator("50.00"),
-                mechanicRepository,
+                mechanicManager,
                 Clock.systemUTC()
         );
         private final Client client = TestFixtures.client();
