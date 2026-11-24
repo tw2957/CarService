@@ -2,6 +2,8 @@ package com.carservice.demo;
 
 import com.carservice.domain.Car;
 import com.carservice.domain.Client;
+import com.carservice.domain.ClientDiscount;
+import com.carservice.domain.CorporateClient;
 import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
@@ -50,6 +52,11 @@ public class DemoRunner implements CommandLineRunner {
 
         demonstrateInvalidBatch(order);
         continueLifecycle(order, mechanic);
+        runUrgentSurchargeScenario();
+        runCorporateDiscountScenario();
+        runBusyMechanicScenario(mechanic);
+        runForbiddenTransitionScenario();
+        runCancellationScenario();
     }
 
     private Car registerDemoData() {
@@ -183,5 +190,213 @@ public class DemoRunner implements CommandLineRunner {
     private void printPrices(RepairOrder order) {
         System.out.println("[OK] Base price: " + orderService.calculateBasePrice(order.getId()));
         System.out.println("[OK] Final commercial price: " + orderService.calculateFinalPrice(order.getId()));
+    }
+
+    private void runUrgentSurchargeScenario() {
+        RepairOrder order = findOrCreateOrder(
+                "DMO-URG-00000001",
+                "Urgent Surcharge Client",
+                "urgent-surcharge@example.com",
+                OrderPriority.URGENT,
+                standardJobs()
+        );
+        System.out.println("[SCENARIO] URGENT surcharge");
+        System.out.println("[OK] Base price: " + orderService.calculateBasePrice(order.getId()));
+        System.out.println("[OK] Price with URGENT surcharge: "
+                + orderService.calculateFinalPrice(order.getId()));
+    }
+
+    private void runCorporateDiscountScenario() {
+        String vin = "DMO-CORP-00000001";
+        RepairOrder order = orderService.findByCarVin(vin).stream()
+                .findFirst()
+                .orElseGet(() -> {
+                    Client client = carService.registerClient(new CorporateClient(
+                            "Corporate Demo Contact",
+                            "+380931112244",
+                            "corporate-demo@example.com",
+                            "Demo Fleet",
+                            new ClientDiscount(new BigDecimal("15"), new BigDecimal("10"))
+                    ));
+                    Car car = carService.registerCar(new Car(
+                            vin,
+                            "Toyota",
+                            "Corolla",
+                            2021,
+                            client
+                    ));
+                    RepairOrder created = orderService.createOrder(car.getVin(), OrderPriority.NORMAL);
+                    return orderService.addJobs(created.getId(), standardJobs());
+                });
+        System.out.println("[SCENARIO] Corporate client discount");
+        System.out.println("[OK] Base price: " + orderService.calculateBasePrice(order.getId()));
+        System.out.println("[OK] Price after corporate discount: "
+                + orderService.calculateFinalPrice(order.getId()));
+    }
+
+    private void runBusyMechanicScenario(Mechanic mechanic) {
+        String activeVin = "DMO-BUSY-ACTIVE01";
+        RepairOrder activeOrder = findOrCreateOrder(
+                activeVin,
+                "Busy Scenario Client",
+                "busy-active@example.com",
+                OrderPriority.NORMAL,
+                List.of(new RepairOrderService.JobRequest(
+                        "Suspension repair",
+                        new BigDecimal("150.00"),
+                        new BigDecimal("200.00")
+                ))
+        );
+        activeOrder = advanceToInProgress(activeOrder, mechanic);
+
+        RepairOrder conflictingOrder = findOrCreateOrder(
+                "DMO-BUSY-OTHER001",
+                "Conflicting Scenario Client",
+                "busy-other@example.com",
+                OrderPriority.NORMAL,
+                List.of(new RepairOrderService.JobRequest(
+                        "Brake inspection",
+                        new BigDecimal("25.00"),
+                        BigDecimal.ZERO
+                ))
+        );
+        OrderStatus originalStatus = conflictingOrder.getStatus();
+
+        System.out.println("[SCENARIO] Reject assignment of a busy mechanic");
+        try {
+            orderService.assignMechanic(conflictingOrder.getId(), mechanic.getId());
+            System.out.println("[ERROR] Busy mechanic was unexpectedly assigned");
+        } catch (IllegalStateException expected) {
+            RepairOrder reloaded = orderService.getOrder(conflictingOrder.getId());
+            boolean unchanged = reloaded.getStatus() == originalStatus
+                    && reloaded.getMechanic() == null;
+            System.out.printf(
+                    "[EXPECTED ERROR] Busy mechanic assignment rejected: %s; nothing saved=%s%n",
+                    expected.getMessage(),
+                    unchanged
+            );
+        }
+        System.out.printf(
+                "[OK] Busy order remains active: #%d, status=%s%n",
+                activeOrder.getId(),
+                activeOrder.getStatus()
+        );
+    }
+
+    private RepairOrder advanceToInProgress(RepairOrder order, Mechanic mechanic) {
+        if (order.getStatus() == OrderStatus.CREATED) {
+            order = orderService.diagnose(order.getId());
+        }
+        if (order.getStatus() == OrderStatus.DIAGNOSED) {
+            order = orderService.approve(order.getId());
+        }
+        if (order.getStatus() == OrderStatus.APPROVED) {
+            order = orderService.assignMechanic(order.getId(), mechanic.getId());
+            order = orderService.startProgress(order.getId());
+        }
+        if (order.getStatus() != OrderStatus.IN_PROGRESS) {
+            throw new IllegalStateException(
+                    "Busy mechanic scenario order must remain IN_PROGRESS, but was " + order.getStatus()
+            );
+        }
+        return order;
+    }
+
+    private void runForbiddenTransitionScenario() {
+        RepairOrder order = findOrCreateOrder(
+                "DMO-FORBID-000001",
+                "Forbidden Transition Client",
+                "forbidden-transition@example.com",
+                OrderPriority.NORMAL,
+                List.of()
+        );
+        if (order.getStatus() != OrderStatus.CREATED) {
+            throw new IllegalStateException("Forbidden transition scenario must remain CREATED");
+        }
+
+        System.out.println("[SCENARIO] Reject forbidden CREATED -> COMPLETED transition");
+        try {
+            orderService.complete(order.getId());
+            System.out.println("[ERROR] CREATED -> COMPLETED transition unexpectedly succeeded");
+        } catch (IllegalStateException expected) {
+            RepairOrder reloaded = orderService.getOrder(order.getId());
+            boolean unchanged = reloaded.getStatus() == OrderStatus.CREATED
+                    && reloaded.getCompletedAt() == null
+                    && reloaded.getFinalPrice() == null;
+            System.out.printf(
+                    "[EXPECTED ERROR] Forbidden transition rejected: %s; nothing saved=%s%n",
+                    expected.getMessage(),
+                    unchanged
+            );
+        }
+    }
+
+    private void runCancellationScenario() {
+        RepairOrder order = findOrCreateOrder(
+                "DMO-CANCEL-000001",
+                "Cancellation Scenario Client",
+                "cancellation@example.com",
+                OrderPriority.NORMAL,
+                List.of()
+        );
+        if (order.getStatus() == OrderStatus.CREATED
+                || order.getStatus() == OrderStatus.DIAGNOSED
+                || order.getStatus() == OrderStatus.APPROVED) {
+            order = orderService.cancel(order.getId());
+        }
+        if (order.getStatus() != OrderStatus.CANCELLED) {
+            throw new IllegalStateException(
+                    "Cancellation scenario order must be CANCELLED, but was " + order.getStatus()
+            );
+        }
+        System.out.printf("[SCENARIO] Order cancellation: #%d, status=%s%n",
+                order.getId(), order.getStatus());
+    }
+
+    private RepairOrder findOrCreateOrder(
+            String vin,
+            String clientName,
+            String clientEmail,
+            OrderPriority priority,
+            List<RepairOrderService.JobRequest> jobs
+    ) {
+        return orderService.findByCarVin(vin).stream()
+                .findFirst()
+                .orElseGet(() -> {
+                    Car car = carService.findCarByVin(vin)
+                            .orElseGet(() -> {
+                                Client client = carService.registerClient(new Client(
+                                        clientName,
+                                        "+380501234599",
+                                        clientEmail
+                                ));
+                                return carService.registerCar(new Car(
+                                        vin,
+                                        "Demo",
+                                        "Scenario",
+                                        2022,
+                                        client
+                                ));
+                            });
+                    RepairOrder created = orderService.createOrder(car.getVin(), priority);
+                    return jobs.isEmpty()
+                            ? created
+                            : orderService.addJobs(created.getId(), jobs);
+                });
+    }
+
+    private static List<RepairOrderService.JobRequest> standardJobs() {
+        return List.of(
+                new RepairOrderService.JobRequest(
+                        "Engine diagnostics",
+                        new BigDecimal("80.00"),
+                        new BigDecimal("35.00")
+                ),
+                new RepairOrderService.JobRequest(
+                        "Oil and filter replacement",
+                        new BigDecimal("45.00"),
+                        new BigDecimal("120.50")
+                )
+        );
     }
 }
