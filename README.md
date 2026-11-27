@@ -2,12 +2,13 @@
 
 Car Service is a Java console application for managing clients, cars, mechanics, repair jobs, repair orders, order lifecycles, and pricing.
 
-Lab 2 added the Maven project structure, repository abstraction with an in-memory implementation, `RepairOrderService`, independent pricing rules, minimum-price handling, JUnit 5/Mockito tests, and a service-driven console demo.
+Lab 2 added the Maven project structure, Spring Data JPA persistence, `RepairOrderService`, independent pricing rules, minimum-price handling, JUnit 5/Mockito tests, and a service-driven console demo.
 
 ## Requirements
 
 - JDK 21 or newer
 - Maven 3.9 or newer
+- PostgreSQL 18
 
 ## Running with Docker and Spring Boot
 
@@ -71,12 +72,13 @@ In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21
 
 - `com.carservice.domain` — clients, cars, mechanics, repair jobs, repair orders, discounts, and domain rules.
 - `com.carservice.domain.enums` — order status and priority enumerations.
-- `com.carservice.service` — client/car/mechanic registry, application orchestration, and missing-order exception.
-- `com.carservice.repository` — repair-order repository contract.
-- `com.carservice.repository.memory` — in-memory repositories used by unit tests.
+- `com.carservice.service` — client/car/mechanic registry and application orchestration.
+- `com.carservice.manager` — manager-layer persistence operations and domain-oriented queries.
+- `com.carservice.repository` — Spring Data JPA repositories and report projections.
+- `com.carservice.exception` — unchecked application and concurrency exceptions.
 - `com.carservice.pricing` — immutable pricing values, pricing context, calculator, and pricing rules.
 - `com.carservice.demo` — Spring-managed console scenarios.
-- `src/test/java` — JUnit 5 and Mockito tests for the domain, pricing, repository, and application service.
+- `src/test/java` — JUnit 5 and Mockito tests for the domain, pricing, managers, persistence, and services.
 
 ## Class diagram
 
@@ -84,10 +86,22 @@ In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21
 classDiagram
     class RepairOrderService
     class CarService
+    class RepairOrderManager
+    class CarManager
+    class MechanicManager
+    class ClientManager
     class RepairOrderRepository {
         <<interface>>
     }
-    class InMemoryRepairOrderRepository
+    class CarRepository {
+        <<interface>>
+    }
+    class ClientRepository {
+        <<interface>>
+    }
+    class MechanicRepository {
+        <<interface>>
+    }
     class PricingRuleEngine
     class PricingRule {
         <<interface>>
@@ -101,9 +115,16 @@ classDiagram
     class Client
     class CorporateClient
 
-    RepairOrderService --> RepairOrderRepository
-    RepairOrderRepository <|.. InMemoryRepairOrderRepository
-    RepairOrderService --> CarService
+    RepairOrderService --> RepairOrderManager
+    RepairOrderService --> CarManager
+    RepairOrderService --> MechanicManager
+    CarService --> CarManager
+    CarService --> ClientManager
+    CarService --> MechanicManager
+    RepairOrderManager --> RepairOrderRepository
+    CarManager --> CarRepository
+    ClientManager --> ClientRepository
+    MechanicManager --> MechanicRepository
     RepairOrderService --> PricingRuleEngine
     PricingRuleEngine --> PricingRule
     PricingRule <|.. UrgentSurchargeRule
@@ -118,27 +139,27 @@ classDiagram
 
 `RepairOrder` owns the order state, lifecycle transitions, assigned mechanic, jobs, and base total. It does not calculate commercial prices, discounts, or minimum-price adjustments.
 
-`RepairOrderService` is the application layer. It loads orders, invokes domain operations, calculates prices through `PricingRuleEngine`, and saves successful changes. Domain validation remains in the domain objects rather than being duplicated in the service.
+`RepairOrderService` is the application layer. It loads orders through managers, invokes domain operations, calculates prices through `PricingRuleEngine`, and saves successful changes. Domain validation remains in the domain objects rather than being duplicated in the service.
 
 ## Concurrent order updates
 
-`RepairOrder` uses JPA `@Version` optimistic locking. When Hibernate updates an order, it includes the version read with the entity in the `UPDATE ... WHERE version = ?` condition and increments the version on success. If another transaction has already updated that row, the condition matches no row; Spring reports an optimistic-locking failure, which the service translates to `ConcurrentOrderUpdateException`.
-
-`RepairOrderRepository` defines storage and search behavior. `InMemoryRepairOrderRepository` provides the current implementation without a database. The Spring Data JPA repositories declare read queries explicitly with JPQL or native SQL.
+`RepairOrder` uses JPA `@Version` optimistic locking. When Hibernate updates an order, it includes the version read with the entity in the `UPDATE ... WHERE version = ?` condition and increments the version on success. If another transaction has already updated that row, the condition matches no row; Spring reports an optimistic-locking failure, which `RepairOrderManager` translates to `ConcurrentOrderUpdateException`.
 
 The application separates use cases from persistence access:
 
 ```text
 Service (use cases and transaction boundaries)
         ↓
-Manager (aggregate loading/saving, existence checks, not-found handling)
+Manager (domain-oriented operations and persistence coordination)
         ↓
-Repository (@Query data access)
+Repository (Spring Data JPA and @Query data access)
         ↓
 PostgreSQL
 ```
 
-Services depend on managers rather than repositories. Managers return domain objects and keep repository details and not-found handling out of the use-case orchestration.
+Services depend on managers rather than repositories. Managers use Spring Data JPA repositories for persistence, while services decide how to handle missing entities.
+
+The database schema is applied by Flyway in version order: V1 creates the core tables and constraints, V2 adds optimistic-locking order versions, and V3 adds a partial unique index allowing at most one `IN_PROGRESS` order per mechanic.
 
 The pricing package is separate from the domain. `PriceBreakdown` represents parts and labor, `PricingContext` supplies commercial inputs, `PricingRule` transforms a breakdown, and `PricingRuleEngine` applies an ordered rule list followed by the minimum-price floor.
 
@@ -146,8 +167,8 @@ SOLID principles used:
 
 - **SRP:** domain, application orchestration, persistence, and pricing have separate responsibilities.
 - **OCP:** new pricing behavior can be added as a `PricingRule` without changing `PricingRuleEngine`.
-- **DIP:** `RepairOrderService` depends on `RepairOrderRepository`, not on the in-memory implementation.
-- **Constructor injection:** `RepairOrderService` receives its repository, registry, and price calculator through its constructor.
+- **DIP:** services depend on managers, and managers depend on repository interfaces.
+- **Constructor injection:** services and managers receive their collaborators through constructors.
 
 Interfaces are used where substitution is required: repository storage and pricing rules. Concrete value objects and domain entities do not have unnecessary interfaces.
 
@@ -174,7 +195,7 @@ Pass the new rule in the list supplied to `PricingRuleEngine`; the engine itself
 
 ## Missing orders
 
-`RepairOrderRepository.findById(id)` returns `Optional.empty()` when no order exists. `RepairOrderService.getOrder(id)` converts that result into `OrderNotFoundException` with the message `Repair order #<id> was not found`.
+`RepairOrderManager.findById(id)` returns `Optional.empty()` when no order exists. `RepairOrderService.getOrder(id)` converts that result into `OrderNotFoundException` with the message `Repair order #<id> was not found`.
 
 ## Tests and expected demo values
 

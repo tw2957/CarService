@@ -356,8 +356,8 @@ class DomainInvariantTest {
         first.diagnose();
         first.approve();
         Mechanic mechanic = TestFixtures.mechanic();
-        first.assignMechanic(mechanic);
-        first.startProgress();
+        first.assignMechanic(mechanic, false);
+        first.startProgress(false);
 
         // When
         RepairJobNotFoundException exception = assertThrows(
@@ -377,8 +377,8 @@ class DomainInvariantTest {
         order.addJob(TestFixtures.job(BigDecimal.ZERO, BigDecimal.ZERO));
         order.diagnose();
         order.approve();
-        order.assignMechanic(TestFixtures.mechanic());
-        order.startProgress();
+        order.assignMechanic(TestFixtures.mechanic(), false);
+        order.startProgress(false);
 
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,

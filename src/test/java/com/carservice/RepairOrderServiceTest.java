@@ -14,6 +14,7 @@ import com.carservice.manager.CarManager;
 import com.carservice.manager.ClientManager;
 import com.carservice.manager.MechanicManager;
 import com.carservice.manager.RepairOrderManager;
+import com.carservice.exception.CarNotFoundException;
 import com.carservice.exception.OrderNotFoundException;
 import com.carservice.exception.RepairJobNotFoundException;
 import com.carservice.service.CarService;
@@ -49,6 +50,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
@@ -136,19 +138,22 @@ class RepairOrderServiceTest {
             // Given
 
             // When
-            IllegalArgumentException exception = assertThrows(
-                    IllegalArgumentException.class,
+            CarNotFoundException exception = assertThrows(
+                    CarNotFoundException.class,
                     () -> service.createOrder("UNKNOWN", OrderPriority.NORMAL)
             );
 
             // Then
-            assertTrue(exception.getMessage().contains("No registered car found"));
+            assertTrue(exception.getMessage().contains("Car with VIN 'UNKNOWN' was not found"));
             verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
         @Test
         void createOrderWithNullPriorityThrowsAndNeverUsesRepository() {
             // Given
+            when(carManager.findByVin("UNUSED"))
+                    .thenReturn(Optional.of(TestFixtures.car(TestFixtures.client())));
+
             // When
             IllegalArgumentException exception = assertThrows(
                     IllegalArgumentException.class,
@@ -179,6 +184,41 @@ class RepairOrderServiceTest {
             assertThrows(IllegalStateException.class, () -> service.approve(1L));
 
             // Then
+            verify(repairOrderManager, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void assignMechanicPassesRepositoryBusyStateToDomain() {
+            RepairOrder order = mock(RepairOrder.class);
+            Mechanic mechanic = mock(Mechanic.class);
+            IllegalStateException busy = new IllegalStateException("Mechanic is already busy");
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
+            when(mechanicManager.findById(2L)).thenReturn(Optional.of(mechanic));
+            when(repairOrderManager.existsByMechanicIdAndStatus(2L, OrderStatus.IN_PROGRESS))
+                    .thenReturn(true);
+            doThrow(busy).when(order).assignMechanic(mechanic, true);
+
+            assertThrows(IllegalStateException.class, () -> service.assignMechanic(1L, 2L));
+
+            verify(order).assignMechanic(mechanic, true);
+            verify(repairOrderManager, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void startProgressPassesRepositoryBusyStateToDomain() {
+            RepairOrder order = mock(RepairOrder.class);
+            Mechanic mechanic = mock(Mechanic.class);
+            when(mechanic.getId()).thenReturn(2L);
+            when(order.getMechanic()).thenReturn(mechanic);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
+            when(repairOrderManager.existsByMechanicIdAndStatus(2L, OrderStatus.IN_PROGRESS))
+                    .thenReturn(true);
+            doThrow(new IllegalStateException("Mechanic is already busy"))
+                    .when(order).startProgress(true);
+
+            assertThrows(IllegalStateException.class, () -> service.startProgress(1L));
+
+            verify(order).startProgress(true);
             verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
@@ -220,8 +260,8 @@ class RepairOrderServiceTest {
             order.approve();
             Mechanic mechanic = TestFixtures.mechanic();
             TestFixtures.withId(mechanic, 1L);
-            order.assignMechanic(mechanic);
-            order.startProgress();
+            order.assignMechanic(mechanic, false);
+            order.startProgress(false);
             when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
 
             // When
@@ -246,8 +286,8 @@ class RepairOrderServiceTest {
             order.approve();
             Mechanic mechanic = TestFixtures.mechanic();
             TestFixtures.withId(mechanic, 1L);
-            order.assignMechanic(mechanic);
-            order.startProgress();
+            order.assignMechanic(mechanic, false);
+            order.startProgress(false);
             setJobId(job, 100L);
             order.completeJob(job.getId());
             when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));

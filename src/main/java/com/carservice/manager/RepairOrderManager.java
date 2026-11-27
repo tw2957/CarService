@@ -4,6 +4,7 @@ import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderStatus;
 import com.carservice.exception.ConcurrentOrderUpdateException;
 import com.carservice.repository.RepairOrderRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
@@ -29,6 +30,12 @@ public class RepairOrderManager {
             return savedOrder;
         } catch (ObjectOptimisticLockingFailureException exception) {
             throw new ConcurrentOrderUpdateException(order.getId(), exception);
+        } catch (DataIntegrityViolationException exception) {
+            if (exception.getMessage() != null
+                    && exception.getMessage().contains("uq_repair_orders_mechanic_in_progress")) {
+                throw new IllegalStateException("Mechanic is already busy", exception);
+            }
+            throw exception;
         }
     }
 

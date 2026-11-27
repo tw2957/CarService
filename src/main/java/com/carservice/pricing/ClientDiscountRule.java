@@ -2,9 +2,11 @@ package com.carservice.pricing;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 @Component
+@Order(2)
 public final class ClientDiscountRule implements PricingRule {
     private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
 

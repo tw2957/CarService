@@ -11,7 +11,16 @@ import java.util.List;
 import java.util.Optional;
 
 public interface RepairOrderRepository extends JpaRepository<RepairOrder, Long> {
-    boolean existsByMechanicIdAndStatus(Long mechanicId, OrderStatus status);
+    @Query("""
+            SELECT COUNT(ro) > 0
+            FROM RepairOrder ro
+            WHERE ro.mechanic.id = :mechanicId
+              AND ro.status = :status
+            """)
+    boolean existsByMechanicIdAndStatus(
+            @Param("mechanicId") Long mechanicId,
+            @Param("status") OrderStatus status
+    );
 
     @EntityGraph(attributePaths = "jobs")
     Optional<RepairOrder> findById(Long id);

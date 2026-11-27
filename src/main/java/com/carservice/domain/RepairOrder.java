@@ -133,7 +133,7 @@ public class RepairOrder {
         status = OrderStatus.APPROVED;
     }
 
-    public void assignMechanic(Mechanic mechanic) {
+    public void assignMechanic(Mechanic mechanic, boolean mechanicBusy) {
         if (status != OrderStatus.CREATED
                 && status != OrderStatus.DIAGNOSED
                 && status != OrderStatus.APPROVED) {
@@ -143,13 +143,19 @@ public class RepairOrder {
         if (mechanic == null) {
             throw new IllegalArgumentException("Mechanic must not be null");
         }
+        if (mechanicBusy) {
+            throw new IllegalStateException("Mechanic is already busy");
+        }
         this.mechanic = mechanic;
     }
 
-    public void startProgress() {
+    public void startProgress(boolean mechanicBusy) {
         requireStatus(OrderStatus.APPROVED, "Only an approved order can start progress");
         if (mechanic == null) {
             throw new IllegalStateException("An order must have an assigned mechanic before starting");
+        }
+        if (mechanicBusy) {
+            throw new IllegalStateException("Mechanic is already busy");
         }
         status = OrderStatus.IN_PROGRESS;
     }

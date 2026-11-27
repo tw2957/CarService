@@ -6,6 +6,7 @@ import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
+import com.carservice.exception.CarNotFoundException;
 import com.carservice.exception.MechanicNotFoundException;
 import com.carservice.exception.OrderNotFoundException;
 import com.carservice.manager.CarManager;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @Transactional(readOnly = true)
@@ -56,11 +58,9 @@ public class RepairOrderService {
      */
     @Transactional
     public RepairOrder createOrder(String vin, OrderPriority priority) {
-        RepairOrder.requirePriority(priority);
         RepairOrder order = new RepairOrder(
                 carManager.findByVin(vin)
-                        .orElseThrow(() -> new IllegalArgumentException(
-                                "No registered car found for VIN '" + vin + "'")),
+                        .orElseThrow(() -> new CarNotFoundException(vin)),
                 priority,
                 clock.instant()
         );
@@ -115,7 +115,7 @@ public class RepairOrderService {
                 })
                 .toList();
 
-        jobs.stream().forEach(order::addJob);
+        jobs.forEach(order::addJob);
         return save(order);
     }
 
@@ -138,11 +138,9 @@ public class RepairOrderService {
         RepairOrder order = getOrder(orderId);
         Mechanic mechanic = mechanicManager.findById(mechanicId)
                 .orElseThrow(() -> new MechanicNotFoundException(mechanicId));
-        if (canAssignMechanic(order) && repairOrderManager.existsByMechanicIdAndStatus(
-                mechanicId, OrderStatus.IN_PROGRESS)) {
-            throw new IllegalStateException("Mechanic is already busy");
-        }
-        order.assignMechanic(mechanic);
+        boolean mechanicBusy = repairOrderManager.existsByMechanicIdAndStatus(
+                mechanicId, OrderStatus.IN_PROGRESS);
+        order.assignMechanic(mechanic, mechanicBusy);
         return save(order);
     }
 
@@ -150,12 +148,9 @@ public class RepairOrderService {
     public RepairOrder startProgress(long orderId) {
         RepairOrder order = getOrder(orderId);
         Mechanic mechanic = order.getMechanic();
-        if (order.getStatus() == OrderStatus.APPROVED && mechanic != null
-                && repairOrderManager.existsByMechanicIdAndStatus(
-                        mechanic.getId(), OrderStatus.IN_PROGRESS)) {
-            throw new IllegalStateException("Mechanic is already busy");
-        }
-        order.startProgress();
+        boolean mechanicBusy = mechanic != null
+                && repairOrderManager.existsByMechanicIdAndStatus(mechanic.getId(), OrderStatus.IN_PROGRESS);
+        order.startProgress(mechanicBusy);
         return save(order);
     }
 
@@ -218,12 +213,6 @@ public class RepairOrderService {
 
     private RepairOrder save(RepairOrder order) {
         return repairOrderManager.saveAndFlush(order);
-    }
-
-    private static boolean canAssignMechanic(RepairOrder order) {
-        return order.getStatus() == OrderStatus.CREATED
-                || order.getStatus() == OrderStatus.DIAGNOSED
-                || order.getStatus() == OrderStatus.APPROVED;
     }
 
     private record PricingInput(PriceBreakdown base, PricingContext context) {
