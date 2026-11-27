@@ -8,12 +8,10 @@ import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
+import com.carservice.exception.RepairJobNotFoundException;
 import com.carservice.manager.CarManager;
 import com.carservice.manager.ClientManager;
 import com.carservice.manager.MechanicManager;
-import com.carservice.repository.memory.InMemoryCarRepository;
-import com.carservice.repository.memory.InMemoryClientRepository;
-import com.carservice.repository.memory.InMemoryMechanicRepository;
 import com.carservice.service.CarService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,6 +25,9 @@ import java.math.BigDecimal;
 import java.time.Year;
 import java.util.stream.Stream;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -96,7 +97,7 @@ class DomainInvariantTest {
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> new RepairJob("Invalid job", partsCost, laborCost)
+                () -> new RepairJob("Invalid job", laborCost, partsCost)
         );
 
         // Then
@@ -111,7 +112,7 @@ class DomainInvariantTest {
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> new RepairJob("Invalid job", null, laborCost)
+                () -> new RepairJob("Invalid job", laborCost, null)
         );
 
         // Then
@@ -126,11 +127,23 @@ class DomainInvariantTest {
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> new RepairJob("Invalid job", partsCost, null)
+                () -> new RepairJob("Invalid job", null, partsCost)
         );
 
         // Then
         assertEquals("Labor cost must not be null", exception.getMessage());
+    }
+
+    @Test
+    void repairJobConstructorUsesLaborThenPartsArgumentOrder() {
+        RepairJob job = new RepairJob(
+                "Test job",
+                new BigDecimal("80.00"),
+                new BigDecimal("35.00")
+        );
+
+        assertEquals(new BigDecimal("80.00"), job.getLaborCost());
+        assertEquals(new BigDecimal("35.00"), job.getPartsCost());
     }
 
     @ParameterizedTest
@@ -223,17 +236,20 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateVin() {
         // Given
-        CarService service = inMemoryCarService();
+        CarServiceFixture fixture = carServiceFixture();
         Client owner = TestFixtures.client();
+        TestFixtures.withId(owner, 1L);
         Car first = TestFixtures.car(owner);
         Car duplicate = new Car(first.getVin(), "Other", "Model", 2021, owner);
-        service.registerClient(owner);
-        service.registerCar(first);
+        when(fixture.clientManager().existsById(1L)).thenReturn(true);
+        when(fixture.carManager().existsByVin(first.getVin())).thenReturn(false, true);
+        when(fixture.carManager().save(any(Car.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        fixture.service().registerCar(first);
 
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.registerCar(duplicate)
+                () -> fixture.service().registerCar(duplicate)
         );
 
         // Then
@@ -243,14 +259,15 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateClientId() {
         // Given
-        CarService service = inMemoryCarService();
+        CarServiceFixture fixture = carServiceFixture();
         Client first = TestFixtures.client();
-        Client saved = service.registerClient(first);
+        TestFixtures.withId(first, 1L);
+        when(fixture.clientManager().existsById(1L)).thenReturn(true);
 
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.registerClient(saved)
+                () -> fixture.service().registerClient(first)
         );
 
         // Then
@@ -260,14 +277,15 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsDuplicateMechanicId() {
         // Given
-        CarService service = inMemoryCarService();
+        CarServiceFixture fixture = carServiceFixture();
         Mechanic first = TestFixtures.mechanic();
-        Mechanic saved = service.registerMechanic(first);
+        TestFixtures.withId(first, 1L);
+        when(fixture.mechanicManager().existsById(1L)).thenReturn(true);
 
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.registerMechanic(saved)
+                () -> fixture.service().registerMechanic(first)
         );
 
         // Then
@@ -277,14 +295,14 @@ class DomainInvariantTest {
     @Test
     void carServiceRejectsCarWithUnregisteredOwner() {
         // Given
-        CarService service = inMemoryCarService();
+        CarServiceFixture fixture = carServiceFixture();
         Client owner = TestFixtures.client();
         Car car = TestFixtures.car(owner);
 
         // When
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.registerCar(car)
+                () -> fixture.service().registerCar(car)
         );
 
         // Then
@@ -342,22 +360,51 @@ class DomainInvariantTest {
         first.startProgress();
 
         // When
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
+        RepairJobNotFoundException exception = assertThrows(
+                RepairJobNotFoundException.class,
                 () -> first.completeJob(999L)
         );
 
         // Then
-        assertEquals("Repair job does not belong to this order", exception.getMessage());
+        assertEquals("Repair job #999 was not found", exception.getMessage());
         assertFalse(firstJob.isCompleted());
         assertFalse(secondJob.isCompleted());
     }
 
-    private static CarService inMemoryCarService() {
-        return new CarService(
-                new ClientManager(new InMemoryClientRepository()),
-                new CarManager(new InMemoryCarRepository()),
-                new MechanicManager(new InMemoryMechanicRepository())
+    @Test
+    void repairOrderCompletionValidatesBeforeCheckingArguments() {
+        RepairOrder order = TestFixtures.order(1L, OrderPriority.NORMAL);
+        order.addJob(TestFixtures.job(BigDecimal.ZERO, BigDecimal.ZERO));
+        order.diagnose();
+        order.approve();
+        order.assignMechanic(TestFixtures.mechanic());
+        order.startProgress();
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> order.complete(null, null)
         );
+
+        assertEquals("All repair jobs must be completed first", exception.getMessage());
+    }
+
+    private static CarServiceFixture carServiceFixture() {
+        ClientManager clientManager = mock(ClientManager.class);
+        CarManager carManager = mock(CarManager.class);
+        MechanicManager mechanicManager = mock(MechanicManager.class);
+        return new CarServiceFixture(
+                new CarService(clientManager, carManager, mechanicManager),
+                clientManager,
+                carManager,
+                mechanicManager
+        );
+    }
+
+    private record CarServiceFixture(
+            CarService service,
+            ClientManager clientManager,
+            CarManager carManager,
+            MechanicManager mechanicManager
+    ) {
     }
 }

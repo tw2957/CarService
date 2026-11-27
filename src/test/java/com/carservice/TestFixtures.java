@@ -10,10 +10,31 @@ import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 
 public final class TestFixtures {
 
     private TestFixtures() {
+    }
+
+    static <T> T withId(T entity, long id) {
+        java.lang.reflect.Field field = null;
+        for (Class<?> type = entity.getClass(); type != null && field == null; type = type.getSuperclass()) {
+            try {
+                field = type.getDeclaredField("id");
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        if (field == null) {
+            throw new IllegalStateException("Could not find test entity id field");
+        }
+        try {
+            field.setAccessible(true);
+            field.set(entity, id);
+            return entity;
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Could not assign test entity id", exception);
+        }
     }
 
     public static Client client() {
@@ -52,11 +73,11 @@ public final class TestFixtures {
     }
 
     public static RepairJob job(BigDecimal parts, BigDecimal labor) {
-        return new RepairJob("Test repair job", parts, labor);
+        return new RepairJob("Test repair job", labor, parts);
     }
 
     public static RepairOrder order(long ignoredId, OrderPriority priority) {
-        return new RepairOrder(car(client()), priority);
+        return new RepairOrder(car(client()), priority, Clock.systemUTC().instant());
     }
 
     public static RepairOrder orderWithTwoStandardJobs() {

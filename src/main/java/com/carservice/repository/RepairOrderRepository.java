@@ -2,29 +2,52 @@ package com.carservice.repository;
 
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderStatus;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Stores and searches repair orders.
- *
- * <p>{@code findById} returns {@link Optional#empty()} when an order is missing.
- * List methods never return {@code null} and return copies that callers may modify.
- * {@code save(null)} throws {@link IllegalArgumentException}, and
- * {@code findByStatus(null)} throws {@link IllegalArgumentException}.</p>
- */
-public interface RepairOrderRepository {
-    RepairOrder save(RepairOrder order);
+public interface RepairOrderRepository extends JpaRepository<RepairOrder, Long> {
+    boolean existsByMechanicIdAndStatus(Long mechanicId, OrderStatus status);
 
-    void flush();
-
+    @EntityGraph(attributePaths = "jobs")
     Optional<RepairOrder> findById(Long id);
 
+    @EntityGraph(attributePaths = "jobs")
     List<RepairOrder> findAll();
 
-    List<RepairOrder> findByStatus(OrderStatus status);
+    @EntityGraph(attributePaths = "jobs")
+    @Query("SELECT DISTINCT ro FROM RepairOrder ro WHERE ro.status = :status")
+    List<RepairOrder> findByStatus(@Param("status") OrderStatus status);
 
-    List<RepairOrder> findByCarVin(String vin);
+    @Query("""
+            SELECT DISTINCT ro
+            FROM RepairOrder ro
+            LEFT JOIN FETCH ro.jobs
+            WHERE ro.car.vin = :vin
+            """)
+    List<RepairOrder> findByCarVin(@Param("vin") String vin);
 
+    @Query(value = """
+            SELECT status AS "status", COUNT(*) AS "orderCount"
+            FROM repair_orders
+            GROUP BY status
+            ORDER BY status
+            """, nativeQuery = true)
+    List<OrderStatusCount> reportOrderCountsByStatus();
+
+    @Query(value = """
+            SELECT c.id AS "clientId",
+                   c.name AS "clientName",
+                   CAST(COALESCE(SUM(ro.final_price), 0) AS NUMERIC(12, 2)) AS "totalFinalPrice"
+            FROM clients c
+            LEFT JOIN cars car ON car.client_id = c.id
+            LEFT JOIN repair_orders ro ON ro.car_id = car.id
+            GROUP BY c.id, c.name
+            ORDER BY c.id
+            """, nativeQuery = true)
+    List<ClientOrderTotal> reportTotalFinalPriceByClient();
 }

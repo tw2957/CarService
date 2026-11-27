@@ -6,16 +6,17 @@ import com.carservice.domain.Mechanic;
 import com.carservice.manager.CarManager;
 import com.carservice.manager.ClientManager;
 import com.carservice.manager.MechanicManager;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Locale;
 import java.util.stream.Collectors;
 
 @Transactional(readOnly = true)
+@Service
 public class CarService {
     private final ClientManager clientManager;
     private final CarManager carManager;
@@ -26,9 +27,9 @@ public class CarService {
             CarManager carManager,
             MechanicManager mechanicManager
     ) {
-        this.clientManager = requireNonNull(clientManager, "Client manager");
-        this.carManager = requireNonNull(carManager, "Car manager");
-        this.mechanicManager = requireNonNull(mechanicManager, "Mechanic manager");
+        this.clientManager = clientManager;
+        this.carManager = carManager;
+        this.mechanicManager = mechanicManager;
     }
 
     @Transactional
@@ -69,10 +70,7 @@ public class CarService {
     }
 
     public Optional<Car> findCarByVin(String vin) {
-        if (vin == null || vin.isBlank()) {
-            return Optional.empty();
-        }
-        return carManager.findByVin(vin.trim().toUpperCase(Locale.ROOT));
+        return carManager.findByVin(vin);
     }
 
     public List<Client> getClients() {

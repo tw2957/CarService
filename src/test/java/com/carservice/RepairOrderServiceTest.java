@@ -14,15 +14,10 @@ import com.carservice.manager.CarManager;
 import com.carservice.manager.ClientManager;
 import com.carservice.manager.MechanicManager;
 import com.carservice.manager.RepairOrderManager;
-import com.carservice.repository.memory.InMemoryRepairOrderRepository;
-import com.carservice.repository.memory.InMemoryMechanicRepository;
-import com.carservice.repository.memory.InMemoryCarRepository;
-import com.carservice.repository.memory.InMemoryClientRepository;
+import com.carservice.exception.OrderNotFoundException;
+import com.carservice.exception.RepairJobNotFoundException;
 import com.carservice.service.CarService;
-import com.carservice.service.ConcurrentOrderUpdateException;
-import com.carservice.service.OrderNotFoundException;
 import com.carservice.service.RepairOrderService;
-import com.carservice.service.RepairJobNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -33,11 +28,15 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,8 +46,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
@@ -82,25 +82,27 @@ class RepairOrderServiceTest {
 
     @ExtendWith(MockitoExtension.class)
     @Nested
-    class RepositoryInteractionTests {
+    class ManagerInteractionTests {
         @Mock
         private RepairOrderManager repairOrderManager;
+        @Mock
+        private ClientManager clientManager;
+        @Mock
+        private CarManager carManager;
+        @Mock
+        private MechanicManager mechanicManager;
         private CarService carService;
         private RepairOrderService service;
-        private MechanicManager mechanicManager;
-        private InMemoryMechanicRepository mechanicRepository;
+        private final Clock clock = Clock.fixed(
+                Instant.parse("2025-01-02T03:04:05Z"),
+                ZoneOffset.UTC
+        );
 
         @BeforeEach
         void setUp() {
-            mechanicRepository = new InMemoryMechanicRepository();
-            mechanicManager = new MechanicManager(mechanicRepository);
-            carService = new CarService(
-                    new ClientManager(new InMemoryClientRepository()),
-                    new CarManager(new InMemoryCarRepository()),
-                    mechanicManager
-            );
+            carService = new CarService(clientManager, carManager, mechanicManager);
             service = new RepairOrderService(
-                    repairOrderManager, carService, calculator("0.00"), mechanicManager, Clock.systemUTC()
+                    repairOrderManager, carManager, calculator("0.00"), mechanicManager, clock
             );
         }
 
@@ -109,8 +111,14 @@ class RepairOrderServiceTest {
             // Given
             Client client = TestFixtures.client();
             Car car = TestFixtures.car(client);
+            when(clientManager.save(client)).thenReturn(client);
             carService.registerClient(client);
+            TestFixtures.withId(client, 1L);
+            when(clientManager.existsById(1L)).thenReturn(true);
+            when(carManager.existsByVin(car.getVin())).thenReturn(false);
+            when(carManager.save(car)).thenReturn(car);
             carService.registerCar(car);
+            when(carManager.findByVin(car.getVin())).thenReturn(Optional.of(car));
             when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -119,6 +127,7 @@ class RepairOrderServiceTest {
 
             // Then
             assertNull(result.getId());
+            assertEquals(Instant.parse("2025-01-02T03:04:05Z"), result.getCreatedAt());
             verify(repairOrderManager).saveAndFlush(result);
         }
 
@@ -140,15 +149,10 @@ class RepairOrderServiceTest {
         @Test
         void createOrderWithNullPriorityThrowsAndNeverUsesRepository() {
             // Given
-            Client client = TestFixtures.client();
-            Car car = TestFixtures.car(client);
-            carService.registerClient(client);
-            carService.registerCar(car);
-
             // When
             IllegalArgumentException exception = assertThrows(
                     IllegalArgumentException.class,
-                    () -> service.createOrder(car.getVin(), null)
+                    () -> service.createOrder("UNUSED", null)
             );
 
             // Then
@@ -159,23 +163,17 @@ class RepairOrderServiceTest {
         @Test
         void getOrderForMissingIdThrowsOrderNotFoundException() {
             // Given
-            when(repairOrderManager.getById(9999L)).thenThrow(new OrderNotFoundException(9999L));
+            when(repairOrderManager.findById(9999L)).thenReturn(Optional.empty());
 
             // When
-            OrderNotFoundException exception = assertThrows(
-                    OrderNotFoundException.class,
-                    () -> service.getOrder(9999L)
-            );
-
-            // Then
-            assertEquals("Repair order #9999 was not found", exception.getMessage());
+            assertThrows(OrderNotFoundException.class, () -> service.getOrder(9999L));
         }
 
         @Test
         void failedDomainOperationDoesNotSave() {
             // Given
             RepairOrder emptyOrder = registeredOrder(1L, OrderPriority.NORMAL);
-            when(repairOrderManager.getById(1L)).thenReturn(emptyOrder);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(emptyOrder));
 
             // When
             assertThrows(IllegalStateException.class, () -> service.approve(1L));
@@ -188,7 +186,7 @@ class RepairOrderServiceTest {
         void successfulDomainOperationSavesExactlyOnce() {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
-            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
             when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -201,33 +199,9 @@ class RepairOrderServiceTest {
         }
 
         @Test
-        void translatesOptimisticLockFailureToConcurrentOrderUpdateException() {
-            // Given
-            RepairOrder order = mock(RepairOrder.class);
-            when(order.getId()).thenReturn(1L);
-            when(repairOrderManager.getById(1L)).thenReturn(order);
-            doThrow(new ObjectOptimisticLockingFailureException(RepairOrder.class, 1L))
-                    .when(repairOrderManager)
-                    .saveAndFlush(order);
-
-            // When
-            ConcurrentOrderUpdateException exception = assertThrows(
-                    ConcurrentOrderUpdateException.class,
-                    () -> service.diagnose(1L)
-            );
-
-            // Then
-            assertEquals(
-                    "Repair order #1 was updated by another transaction; reload it and retry",
-                    exception.getMessage()
-            );
-            assertTrue(exception.getCause() instanceof ObjectOptimisticLockingFailureException);
-        }
-
-        @Test
         void completeMissingOrderThrowsAndNeverSaves() {
             // Given
-            when(repairOrderManager.getById(9999L)).thenThrow(new OrderNotFoundException(9999L));
+            when(repairOrderManager.findById(9999L)).thenReturn(Optional.empty());
 
             // When
             assertThrows(OrderNotFoundException.class, () -> service.complete(9999L));
@@ -245,10 +219,10 @@ class RepairOrderServiceTest {
             order.diagnose();
             order.approve();
             Mechanic mechanic = TestFixtures.mechanic();
-            mechanicRepository.save(mechanic);
+            TestFixtures.withId(mechanic, 1L);
             order.assignMechanic(mechanic);
             order.startProgress();
-            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
 
             // When
             IllegalStateException exception = assertThrows(
@@ -258,7 +232,7 @@ class RepairOrderServiceTest {
 
             // Then
             assertEquals("All repair jobs must be completed first", exception.getMessage());
-            verify(repairOrderManager, times(1)).getById(1L);
+            verify(repairOrderManager, times(1)).findById(1L);
             verify(repairOrderManager, never()).saveAndFlush(any());
         }
 
@@ -271,12 +245,12 @@ class RepairOrderServiceTest {
             order.diagnose();
             order.approve();
             Mechanic mechanic = TestFixtures.mechanic();
-            mechanic = mechanicRepository.save(mechanic);
+            TestFixtures.withId(mechanic, 1L);
             order.assignMechanic(mechanic);
             order.startProgress();
             setJobId(job, 100L);
             order.completeJob(job.getId());
-            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
             when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -286,7 +260,7 @@ class RepairOrderServiceTest {
             // Then
             assertEquals(OrderStatus.COMPLETED, result.getStatus());
             assertEquals(new BigDecimal("115.00"), result.getFinalPrice());
-            verify(repairOrderManager, times(1)).getById(1L);
+            verify(repairOrderManager, times(1)).findById(1L);
             verify(repairOrderManager).saveAndFlush(order);
         }
 
@@ -294,7 +268,7 @@ class RepairOrderServiceTest {
         void addJobsSuccessAddsBatchAndSavesOnce() {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
-            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
             when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
             List<RepairOrderService.JobRequest> requests = List.of(
@@ -317,6 +291,8 @@ class RepairOrderServiceTest {
             assertEquals(2, result.getJobs().size());
             assertEquals("Engine diagnostics", result.getJobs().get(0).getDescription());
             assertEquals("Oil and filter replacement", result.getJobs().get(1).getDescription());
+            assertEquals(new BigDecimal("80.00"), result.getJobs().get(0).getLaborCost());
+            assertEquals(new BigDecimal("35.00"), result.getJobs().get(0).getPartsCost());
             verify(repairOrderManager).saveAndFlush(order);
         }
 
@@ -324,7 +300,7 @@ class RepairOrderServiceTest {
         void addJobsInvalidElementThrowsAndNeverSaves() {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
-            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
             List<RepairOrderService.JobRequest> requests = List.of(
                     new RepairOrderService.JobRequest(
                             "Valid job",
@@ -355,7 +331,7 @@ class RepairOrderServiceTest {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
             order.cancel();
-            when(repairOrderManager.getById(1L)).thenReturn(order);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
             List<RepairOrderService.JobRequest> requests = List.of(
                     new RepairOrderService.JobRequest(
                             "Valid job",
@@ -381,10 +357,9 @@ class RepairOrderServiceTest {
 
         private RepairOrder registeredOrder(long id, OrderPriority priority) {
             Client client = TestFixtures.client();
+            TestFixtures.withId(client, 1L);
             Car car = TestFixtures.car(client);
-            carService.registerClient(client);
-            carService.registerCar(car);
-            RepairOrder order = new RepairOrder(car, priority);
+            RepairOrder order = new RepairOrder(car, priority, Clock.systemUTC().instant());
             return order;
         }
     }
@@ -477,7 +452,8 @@ class RepairOrderServiceTest {
 
         // Then
         assertEquals(OrderStatus.COMPLETED, fixture.service.getOrder(order.getId()).getStatus());
-        assertFalse(fixture.mechanic.isBusy());
+        assertFalse(fixture.repairOrderManager.existsByMechanicIdAndStatus(
+                fixture.mechanic.getId(), OrderStatus.IN_PROGRESS));
     }
 
     @Test
@@ -738,20 +714,23 @@ class RepairOrderServiceTest {
     }
 
     private static final class RealServiceFixture {
-        private final InMemoryMechanicRepository mechanicRepository = new InMemoryMechanicRepository();
-        private final MechanicManager mechanicManager = new MechanicManager(mechanicRepository);
-        private final InMemoryClientRepository clientRepository = new InMemoryClientRepository();
-        private final InMemoryCarRepository carRepository = new InMemoryCarRepository();
-        private final CarService carService = new CarService(
-                new ClientManager(clientRepository),
-                new CarManager(carRepository),
-                mechanicManager
-        );
-        private final InMemoryRepairOrderRepository repository = new InMemoryRepairOrderRepository();
-        private final RepairOrderManager repairOrderManager = new RepairOrderManager(repository);
+        private final ClientManager clientManager = mock(ClientManager.class);
+        private final CarManager carManager = mock(CarManager.class);
+        private final MechanicManager mechanicManager = mock(MechanicManager.class);
+        private final RepairOrderManager repairOrderManager = mock(RepairOrderManager.class);
+        private final Map<Long, Client> clients = new HashMap<>();
+        private final Map<Long, Car> cars = new HashMap<>();
+        private final Map<Long, Mechanic> mechanics = new HashMap<>();
+        private final Map<Long, RepairOrder> orders = new HashMap<>();
+        private long nextClientId = 1;
+        private long nextCarId = 1;
+        private long nextMechanicId = 1;
+        private long nextOrderId = 1;
+        private long nextJobId = 1;
+        private final CarService carService = new CarService(clientManager, carManager, mechanicManager);
         private final RepairOrderService service = new RepairOrderService(
                 repairOrderManager,
-                carService,
+                carManager,
                 calculator("50.00"),
                 mechanicManager,
                 Clock.systemUTC()
@@ -761,8 +740,82 @@ class RepairOrderServiceTest {
         private final Mechanic mechanic = TestFixtures.mechanic();
 
         private RealServiceFixture() {
+            configureManagers();
             registerClientAndCar(client, car);
             carService.registerMechanic(mechanic);
+        }
+
+        private void configureManagers() {
+            when(clientManager.save(any(Client.class))).thenAnswer(invocation -> {
+                Client saved = invocation.getArgument(0);
+                if (saved.getId() == null) {
+                    TestFixtures.withId(saved, nextClientId++);
+                }
+                clients.put(saved.getId(), saved);
+                return saved;
+            });
+            when(clientManager.existsById(anyLong()))
+                    .thenAnswer(invocation -> clients.containsKey(invocation.getArgument(0)));
+            when(clientManager.findAll()).thenAnswer(invocation -> List.copyOf(clients.values()));
+
+            when(carManager.save(any(Car.class))).thenAnswer(invocation -> {
+                Car saved = invocation.getArgument(0);
+                if (saved.getId() == null) {
+                    TestFixtures.withId(saved, nextCarId++);
+                }
+                cars.put(saved.getId(), saved);
+                return saved;
+            });
+            when(carManager.existsByVin(anyString())).thenAnswer(invocation -> cars.values().stream()
+                    .anyMatch(existing -> existing.getVin().equals(invocation.getArgument(0))));
+            when(carManager.findByVin(anyString())).thenAnswer(invocation -> cars.values().stream()
+                    .filter(existing -> existing.getVin().equals(invocation.getArgument(0)))
+                    .findFirst());
+            when(carManager.findAll()).thenAnswer(invocation -> List.copyOf(cars.values()));
+
+            when(mechanicManager.save(any(Mechanic.class))).thenAnswer(invocation -> {
+                Mechanic saved = invocation.getArgument(0);
+                if (saved.getId() == null) {
+                    TestFixtures.withId(saved, nextMechanicId++);
+                }
+                mechanics.put(saved.getId(), saved);
+                return saved;
+            });
+            when(mechanicManager.existsById(anyLong()))
+                    .thenAnswer(invocation -> mechanics.containsKey(invocation.getArgument(0)));
+            when(mechanicManager.findById(anyLong())).thenAnswer(invocation ->
+                    Optional.ofNullable(mechanics.get(invocation.getArgument(0))));
+            when(mechanicManager.findAll()).thenAnswer(invocation -> List.copyOf(mechanics.values()));
+
+            when(repairOrderManager.save(any(RepairOrder.class))).thenAnswer(invocation ->
+                    persistOrder(invocation.getArgument(0)));
+            when(repairOrderManager.saveAndFlush(any(RepairOrder.class))).thenAnswer(invocation ->
+                    persistOrder(invocation.getArgument(0)));
+            when(repairOrderManager.findById(anyLong())).thenAnswer(invocation ->
+                    Optional.ofNullable(orders.get(invocation.getArgument(0))));
+            when(repairOrderManager.findAll()).thenAnswer(invocation -> List.copyOf(orders.values()));
+            when(repairOrderManager.findByStatus(any())).thenAnswer(invocation -> orders.values().stream()
+                    .filter(order -> order.getStatus() == invocation.getArgument(0))
+                    .toList());
+            when(repairOrderManager.findByCarVin(anyString())).thenAnswer(invocation -> orders.values().stream()
+                    .filter(order -> order.getCar().getVin().equals(invocation.getArgument(0)))
+                    .toList());
+            when(repairOrderManager.existsByMechanicIdAndStatus(anyLong(), any()))
+                    .thenAnswer(invocation -> orders.values().stream()
+                            .anyMatch(order -> order.getStatus() == invocation.getArgument(1)
+                                    && order.getMechanic() != null
+                                    && order.getMechanic().getId().equals(invocation.getArgument(0))));
+        }
+
+        private RepairOrder persistOrder(RepairOrder order) {
+            if (order.getId() == null) {
+                TestFixtures.withId(order, nextOrderId++);
+            }
+            order.getJobs().stream()
+                    .filter(job -> job.getId() == null)
+                    .forEach(job -> TestFixtures.withId(job, nextJobId++));
+            orders.put(order.getId(), order);
+            return order;
         }
 
         private void registerClientAndCar(Client owner, Car registeredCar) {

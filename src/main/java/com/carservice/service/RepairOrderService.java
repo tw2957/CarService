@@ -1,25 +1,25 @@
 package com.carservice.service;
 
-import com.carservice.domain.Car;
 import com.carservice.domain.ClientDiscount;
 import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
+import com.carservice.exception.MechanicNotFoundException;
+import com.carservice.exception.OrderNotFoundException;
+import com.carservice.manager.CarManager;
 import com.carservice.manager.MechanicManager;
 import com.carservice.manager.RepairOrderManager;
 import com.carservice.pricing.PriceBreakdown;
 import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRuleEngine;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 @Transactional(readOnly = true)
@@ -32,23 +32,23 @@ public class RepairOrderService {
     }
 
     private final RepairOrderManager repairOrderManager;
-    private final CarService carService;
+    private final CarManager carManager;
     private final PricingRuleEngine priceCalculator;
     private final MechanicManager mechanicManager;
     private final Clock clock;
 
     public RepairOrderService(
             RepairOrderManager repairOrderManager,
-            CarService carService,
+            CarManager carManager,
             PricingRuleEngine priceCalculator,
             MechanicManager mechanicManager,
             Clock clock
     ) {
-        this.repairOrderManager = requireNonNull(repairOrderManager, "Repair order manager");
-        this.carService = requireNonNull(carService, "Car service");
-        this.priceCalculator = requireNonNull(priceCalculator, "Price calculator");
-        this.mechanicManager = requireNonNull(mechanicManager, "Mechanic manager");
-        this.clock = requireNonNull(clock, "Clock");
+        this.repairOrderManager = repairOrderManager;
+        this.carManager = carManager;
+        this.priceCalculator = priceCalculator;
+        this.mechanicManager = mechanicManager;
+        this.clock = clock;
     }
 
     /**
@@ -57,16 +57,19 @@ public class RepairOrderService {
     @Transactional
     public RepairOrder createOrder(String vin, OrderPriority priority) {
         RepairOrder.requirePriority(priority);
-        Optional<Car> registeredCar = carService.findCarByVin(vin);
-        if (registeredCar.isEmpty()) {
-            throw new IllegalArgumentException("No registered car found for VIN '" + vin + "'");
-        }
-        RepairOrder order = new RepairOrder(registeredCar.get(), priority);
+        RepairOrder order = new RepairOrder(
+                carManager.findByVin(vin)
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "No registered car found for VIN '" + vin + "'")),
+                priority,
+                clock.instant()
+        );
         return save(order);
     }
 
     public RepairOrder getOrder(long id) {
-        return repairOrderManager.getById(id);
+        return repairOrderManager.findById(id)
+                .orElseThrow(() -> new OrderNotFoundException(id));
     }
 
     public List<RepairOrder> findByStatus(OrderStatus status) {
@@ -74,11 +77,7 @@ public class RepairOrderService {
     }
 
     public List<RepairOrder> findByCarVin(String vin) {
-        String normalizedVin = normalizeVin(vin);
-        if (normalizedVin.isEmpty()) {
-            return List.of();
-        }
-        return repairOrderManager.findByCarVin(normalizedVin);
+        return repairOrderManager.findByCarVin(vin);
     }
 
     @Transactional
@@ -110,8 +109,8 @@ public class RepairOrderService {
                     }
                     return new RepairJob(
                             request.description(),
-                            request.partsCost(),
-                            request.laborCost()
+                            request.laborCost(),
+                            request.partsCost()
                     );
                 })
                 .toList();
@@ -137,7 +136,12 @@ public class RepairOrderService {
     @Transactional
     public RepairOrder assignMechanic(long orderId, long mechanicId) {
         RepairOrder order = getOrder(orderId);
-        Mechanic mechanic = mechanicManager.getById(mechanicId);
+        Mechanic mechanic = mechanicManager.findById(mechanicId)
+                .orElseThrow(() -> new MechanicNotFoundException(mechanicId));
+        if (canAssignMechanic(order) && repairOrderManager.existsByMechanicIdAndStatus(
+                mechanicId, OrderStatus.IN_PROGRESS)) {
+            throw new IllegalStateException("Mechanic is already busy");
+        }
         order.assignMechanic(mechanic);
         return save(order);
     }
@@ -145,6 +149,12 @@ public class RepairOrderService {
     @Transactional
     public RepairOrder startProgress(long orderId) {
         RepairOrder order = getOrder(orderId);
+        Mechanic mechanic = order.getMechanic();
+        if (order.getStatus() == OrderStatus.APPROVED && mechanic != null
+                && repairOrderManager.existsByMechanicIdAndStatus(
+                        mechanic.getId(), OrderStatus.IN_PROGRESS)) {
+            throw new IllegalStateException("Mechanic is already busy");
+        }
         order.startProgress();
         return save(order);
     }
@@ -152,10 +162,6 @@ public class RepairOrderService {
     @Transactional
     public RepairOrder completeJob(long orderId, long jobId) {
         RepairOrder order = getOrder(orderId);
-        order.getJobs().stream()
-                .filter(job -> job.getId() != null && job.getId() == jobId)
-                .findFirst()
-                .orElseThrow(() -> new RepairJobNotFoundException(jobId));
         order.completeJob(jobId);
         return save(order);
     }
@@ -211,22 +217,13 @@ public class RepairOrderService {
     }
 
     private RepairOrder save(RepairOrder order) {
-        try {
-            return repairOrderManager.saveAndFlush(order);
-        } catch (ObjectOptimisticLockingFailureException exception) {
-            throw new ConcurrentOrderUpdateException(order.getId(), exception);
-        }
+        return repairOrderManager.saveAndFlush(order);
     }
 
-    private static String normalizeVin(String vin) {
-        return vin == null ? "" : vin.trim().toUpperCase(java.util.Locale.ROOT);
-    }
-
-    private static <T> T requireNonNull(T value, String fieldName) {
-        if (value == null) {
-            throw new IllegalArgumentException(fieldName + " must not be null");
-        }
-        return value;
+    private static boolean canAssignMechanic(RepairOrder order) {
+        return order.getStatus() == OrderStatus.CREATED
+                || order.getStatus() == OrderStatus.DIAGNOSED
+                || order.getStatus() == OrderStatus.APPROVED;
     }
 
     private record PricingInput(PriceBreakdown base, PricingContext context) {

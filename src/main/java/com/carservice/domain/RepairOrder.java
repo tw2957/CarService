@@ -2,6 +2,7 @@ package com.carservice.domain;
 
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
+import com.carservice.exception.RepairJobNotFoundException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -53,13 +54,16 @@ public class RepairOrder {
         this.jobs = new ArrayList<>();
     }
 
-    public RepairOrder(Car car, OrderPriority priority) {
+    public RepairOrder(Car car, OrderPriority priority, Instant createdAt) {
         requirePriority(priority);
         this.car = requireCar(car);
+        if (createdAt == null) {
+            throw new IllegalArgumentException("Creation time must not be null");
+        }
         this.priority = priority;
         this.status = OrderStatus.CREATED;
         this.jobs = new ArrayList<>();
-        this.createdAt = Instant.now();
+        this.createdAt = createdAt;
     }
 
     public Long getId() {
@@ -139,11 +143,7 @@ public class RepairOrder {
         if (mechanic == null) {
             throw new IllegalArgumentException("Mechanic must not be null");
         }
-        Mechanic candidate = mechanic;
-        if (candidate.isBusy()) {
-            throw new IllegalStateException("Mechanic is already busy");
-        }
-        this.mechanic = candidate;
+        this.mechanic = mechanic;
     }
 
     public void startProgress() {
@@ -151,15 +151,10 @@ public class RepairOrder {
         if (mechanic == null) {
             throw new IllegalStateException("An order must have an assigned mechanic before starting");
         }
-        if (mechanic.isBusy()) {
-            throw new IllegalStateException("Mechanic is already busy");
-        }
-        mechanic.assignOrder(this);
         status = OrderStatus.IN_PROGRESS;
     }
 
     public void completeJob(Long jobId) {
-        requireStatus(OrderStatus.IN_PROGRESS, "A repair job can only be completed for an in-progress order");
         if (jobId == null) {
             throw new IllegalArgumentException("Repair job id must not be null");
         }
@@ -167,15 +162,9 @@ public class RepairOrder {
                 .filter(existingJob -> existingJob.getId() != null
                         && existingJob.getId().equals(jobId))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Repair job does not belong to this order"));
+                .orElseThrow(() -> new RepairJobNotFoundException(jobId));
+        requireStatus(OrderStatus.IN_PROGRESS, "A repair job can only be completed for an in-progress order");
         job.markAsCompleted();
-    }
-
-    public void complete() {
-        requireStatus(OrderStatus.IN_PROGRESS, "Only an in-progress order can be completed");
-        validateJobsCompleted();
-        status = OrderStatus.COMPLETED;
-        completedAt = Instant.now();
     }
 
     public void validateForCompletion() {
@@ -189,23 +178,20 @@ public class RepairOrder {
         }
     }
 
-    public void complete(BigDecimal finalPrice) {
+    public void complete(BigDecimal finalPrice, Instant completedAt) {
+        validateForCompletion();
+        if (completedAt == null) {
+            throw new IllegalArgumentException("Completion time must not be null");
+        }
         if (finalPrice == null) {
             throw new IllegalArgumentException("Final price must not be null");
         }
         if (finalPrice.signum() < 0) {
             throw new IllegalArgumentException("Final price must not be negative");
         }
-        complete();
-        this.finalPrice = finalPrice.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-    }
-
-    public void complete(BigDecimal finalPrice, Instant completedAt) {
-        if (completedAt == null) {
-            throw new IllegalArgumentException("Completion time must not be null");
-        }
-        complete(finalPrice);
+        this.status = OrderStatus.COMPLETED;
         this.completedAt = completedAt;
+        this.finalPrice = finalPrice.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
     public void cancel() {

@@ -27,10 +27,10 @@ public class RepairJob {
     protected RepairJob() {
     }
 
-    public RepairJob(String description, BigDecimal partsCost, BigDecimal laborCost) {
+    public RepairJob(String description, BigDecimal laborCost, BigDecimal partsCost) {
         this.description = requireNonBlank(description, "Repair job description");
-        this.partsCost = requireNonNegative(partsCost, "Parts cost");
         this.laborCost = requireNonNegative(laborCost, "Labor cost");
+        this.partsCost = requireNonNegative(partsCost, "Parts cost");
     }
 
     public Long getId() {

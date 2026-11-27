@@ -1,7 +1,9 @@
 package com.carservice.pricing;
 
 import java.math.BigDecimal;
+import org.springframework.stereotype.Component;
 
+@Component
 public final class UrgentSurchargeRule implements PricingRule {
     private static final BigDecimal URGENT_LABOR_MULTIPLIER = new BigDecimal("1.20");
 

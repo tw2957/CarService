@@ -1,6 +1,8 @@
 package com.carservice.service;
 
 import com.carservice.domain.RepairOrder;
+import com.carservice.exception.ConcurrentOrderUpdateException;
+import com.carservice.exception.OrderNotFoundException;
 import com.carservice.manager.RepairOrderManager;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -54,7 +56,8 @@ public class ConcurrentOrderUpdateDemoService {
             CountDownLatch firstTransactionCommitted
     ) {
         transactionTemplate.executeWithoutResult(status -> {
-            RepairOrder order = findOrder(orderId);
+            RepairOrder order = repairOrderManager.findById(orderId)
+                    .orElseThrow(() -> new OrderNotFoundException(orderId));
             order.diagnose();
             repairOrderManager.save(order);
             await(secondTransactionLoaded);
@@ -68,16 +71,13 @@ public class ConcurrentOrderUpdateDemoService {
             CountDownLatch firstTransactionCommitted
     ) {
         transactionTemplate.executeWithoutResult(status -> {
-            RepairOrder order = findOrder(orderId);
+            RepairOrder order = repairOrderManager.findById(orderId)
+                    .orElseThrow(() -> new OrderNotFoundException(orderId));
             order.cancel();
             repairOrderManager.save(order);
             secondTransactionLoaded.countDown();
             await(firstTransactionCommitted);
         });
-    }
-
-    private RepairOrder findOrder(long orderId) {
-        return repairOrderManager.getById(orderId);
     }
 
     private static void await(CountDownLatch latch) {

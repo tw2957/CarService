@@ -2,11 +2,13 @@ package com.carservice.manager;
 
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderStatus;
+import com.carservice.exception.ConcurrentOrderUpdateException;
 import com.carservice.repository.RepairOrderRepository;
-import com.carservice.service.OrderNotFoundException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
 
 @Component
 public class RepairOrderManager {
@@ -21,13 +23,21 @@ public class RepairOrderManager {
     }
 
     public RepairOrder saveAndFlush(RepairOrder order) {
-        RepairOrder savedOrder = repository.save(order);
-        repository.flush();
-        return savedOrder;
+        try {
+            RepairOrder savedOrder = repository.save(order);
+            repository.flush();
+            return savedOrder;
+        } catch (ObjectOptimisticLockingFailureException exception) {
+            throw new ConcurrentOrderUpdateException(order.getId(), exception);
+        }
     }
 
-    public RepairOrder getById(long id) {
-        return repository.findById(id).orElseThrow(() -> new OrderNotFoundException(id));
+    public Optional<RepairOrder> findById(Long id) {
+        return repository.findById(id);
+    }
+
+    public boolean existsById(Long id) {
+        return repository.existsById(id);
     }
 
     public List<RepairOrder> findAll() {
@@ -35,10 +45,18 @@ public class RepairOrderManager {
     }
 
     public List<RepairOrder> findByStatus(OrderStatus status) {
+        if (status == null) {
+            throw new IllegalArgumentException("Order status must not be null");
+        }
         return repository.findByStatus(status);
     }
 
     public List<RepairOrder> findByCarVin(String vin) {
-        return repository.findByCarVin(vin);
+        String normalizedVin = CarManager.normalizeVin(vin);
+        return normalizedVin.isEmpty() ? List.of() : repository.findByCarVin(normalizedVin);
+    }
+
+    public boolean existsByMechanicIdAndStatus(Long mechanicId, OrderStatus status) {
+        return repository.existsByMechanicIdAndStatus(mechanicId, status);
     }
 }

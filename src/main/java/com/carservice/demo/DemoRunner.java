@@ -8,9 +8,9 @@ import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
+import com.carservice.exception.ConcurrentOrderUpdateException;
 import com.carservice.service.CarService;
 import com.carservice.service.ConcurrentOrderUpdateDemoService;
-import com.carservice.service.ConcurrentOrderUpdateException;
 import com.carservice.service.RepairOrderService;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
@@ -50,7 +50,8 @@ public class DemoRunner implements CommandLineRunner {
                 .findFirst()
                 .orElseGet(() -> createDemoOrder(car));
 
-        order = orderService.getOrder(order.getId());
+        Long orderId = order.getId();
+        order = orderService.getOrder(orderId);
         System.out.printf(
                 "LOADED AFTER RESTART: order #%d, status=%s, jobs=%d%n",
                 order.getId(),

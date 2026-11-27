@@ -5,6 +5,7 @@ import com.carservice.repository.CarRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 @Component
@@ -19,15 +20,31 @@ public class CarManager {
         return repository.save(car);
     }
 
+    public Optional<Car> findById(Long id) {
+        return repository.findById(id);
+    }
+
+    public boolean existsById(Long id) {
+        return repository.existsById(id);
+    }
+
     public boolean existsByVin(String vin) {
-        return repository.findByVin(vin).isPresent();
+        String normalizedVin = normalizeVin(vin);
+        return !normalizedVin.isEmpty() && repository.existsByVin(normalizedVin);
     }
 
     public Optional<Car> findByVin(String vin) {
-        return repository.findByVin(vin);
+        String normalizedVin = normalizeVin(vin);
+        return normalizedVin.isEmpty()
+                ? Optional.empty()
+                : repository.findByVin(normalizedVin);
     }
 
     public List<Car> findAll() {
         return repository.findAll();
+    }
+
+    static String normalizeVin(String vin) {
+        return vin == null ? "" : vin.trim().toUpperCase(Locale.ROOT);
     }
 }

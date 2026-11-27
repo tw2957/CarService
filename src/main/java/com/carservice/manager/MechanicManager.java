@@ -2,10 +2,10 @@ package com.carservice.manager;
 
 import com.carservice.domain.Mechanic;
 import com.carservice.repository.MechanicRepository;
-import com.carservice.service.MechanicNotFoundException;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
 
 @Component
 public class MechanicManager {
@@ -19,12 +19,12 @@ public class MechanicManager {
         return repository.save(mechanic);
     }
 
-    public Mechanic getById(long id) {
-        return repository.findById(id).orElseThrow(() -> new MechanicNotFoundException(id));
+    public Optional<Mechanic> findById(Long id) {
+        return repository.findById(id);
     }
 
     public boolean existsById(Long id) {
-        return repository.findById(id).isPresent();
+        return repository.existsById(id);
     }
 
     public List<Mechanic> findAll() {

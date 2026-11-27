@@ -8,6 +8,7 @@ import com.carservice.domain.enums.OrderPriority;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -79,8 +80,8 @@ class RepairOrderBaseTotalTest {
                 new BigDecimal("10")
         );
         Car corporateCar = TestFixtures.car(corporateClient);
-        RepairOrder normalOrder = new RepairOrder(corporateCar, OrderPriority.NORMAL);
-        RepairOrder urgentOrder = new RepairOrder(corporateCar, OrderPriority.URGENT);
+        RepairOrder normalOrder = new RepairOrder(corporateCar, OrderPriority.NORMAL, Clock.systemUTC().instant());
+        RepairOrder urgentOrder = new RepairOrder(corporateCar, OrderPriority.URGENT, Clock.systemUTC().instant());
         RepairJob normalJob = TestFixtures.job(new BigDecimal("35.00"), new BigDecimal("80.00"));
         RepairJob urgentJob = TestFixtures.job(new BigDecimal("35.00"), new BigDecimal("80.00"));
         normalOrder.addJob(normalJob);

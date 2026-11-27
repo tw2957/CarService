@@ -1,10 +1,6 @@
 package com.carservice.domain;
 
-import com.carservice.domain.enums.OrderStatus;
 import jakarta.persistence.*;
-
-import java.util.ArrayList;
-import java.util.List;
 
 @Entity
 @Table(name = "mechanics")
@@ -17,9 +13,6 @@ public class Mechanic {
     private String name;
     @Column(name = "specialization", nullable = false)
     private String specialization;
-    @OneToMany(mappedBy = "mechanic", fetch = FetchType.LAZY)
-    private List<RepairOrder> assignedOrders = new ArrayList<>();
-
     protected Mechanic() {
     }
 
@@ -38,21 +31,6 @@ public class Mechanic {
 
     public String getSpecialization() {
         return specialization;
-    }
-
-    void assignOrder(RepairOrder order) {
-        if (order == null) {
-            throw new IllegalArgumentException("Assigned order must not be null");
-        }
-        if (assignedOrders.stream().noneMatch(existing -> existing == order)) {
-            assignedOrders.add(order);
-        }
-    }
-
-    public boolean isBusy() {
-        return assignedOrders.stream()
-                .anyMatch(order -> order.getStatus() == OrderStatus.IN_PROGRESS
-                        && order.getMechanic() == this);
     }
 
     @Override
