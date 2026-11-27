@@ -25,6 +25,8 @@ docker compose up -d
 docker compose ps
 ```
 
+The Docker volume is mounted at /var/lib/postgresql (PostgreSQL 18+). When upgrading from an older version run docker compose down -v first (old data is not compatible).
+
 Run the unit tests without a database:
 
 ```bash
