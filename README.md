@@ -1,8 +1,6 @@
 # Car Service
 
-Car Service is a Java console application for managing clients, cars, mechanics, repair jobs, repair orders, order lifecycles, and pricing.
-
-Lab 2 added the Maven project structure, Spring Data JPA persistence, `RepairOrderService`, independent pricing rules, minimum-price handling, JUnit 5/Mockito tests, and a service-driven console demo.
+Car Service is a Spring Boot REST application for managing clients, cars, mechanics, repair jobs, repair orders, order lifecycles, and pricing.
 
 ## Requirements
 
@@ -10,23 +8,34 @@ Lab 2 added the Maven project structure, Spring Data JPA persistence, `RepairOrd
 - Maven 3.9 or newer
 - PostgreSQL 18
 
-## Running with Docker and Spring Boot
+## Start the database and application
 
 Prerequisites:
 
 - JDK 21
 - Maven
 - Docker 18+ with `docker compose`
-- Spring Boot 4+
 
-Start PostgreSQL:
+Start PostgreSQL 18:
 
 ```bash
 docker compose up -d
 docker compose ps
 ```
 
-The Docker volume is mounted at /var/lib/postgresql (PostgreSQL 18+). When upgrading from an older version run docker compose down -v first (old data is not compatible).
+Start the REST application in another terminal:
+
+```bash
+mvn spring-boot:run
+```
+
+The application listens at `http://localhost:8080`. Flyway applies the database migrations at startup. The Docker volume is mounted at `/var/lib/postgresql`; when upgrading from an older PostgreSQL data format, remove the volume with `docker compose down -v` before starting the database again.
+
+## Run the IntelliJ HTTP collection
+
+Open `http/car-service.http` in IntelliJ IDEA, select the `local` environment from `http/http-client.env.json`, and use **Run all requests in file**. The collection stores generated resource IDs in HTTP-client global variables and runs its positive lifecycle and negative error scenarios in order. The invalid batch is followed by a GET request whose response handler asserts that no jobs were saved.
+
+The collection uses the existing local database and unique VINs. If a prior run left duplicate demo VINs, reset the local database with `docker compose down -v`, then repeat the database and application startup steps.
 
 Run the unit tests without a database:
 
@@ -45,12 +54,6 @@ mvn test -Dgroups=integration
 mvn test -Dgroups=e2e
 ```
 
-Start the Spring Boot application:
-
-```bash
-mvn spring-boot:run
-```
-
 Stop PostgreSQL:
 
 ```bash
@@ -63,21 +66,11 @@ To stop PostgreSQL and wipe the database data:
 docker compose down -v
 ```
 
-## Run
-
 Run the full test suite:
 
 ```bash
 mvn clean test
 ```
-
-Run the application and its Spring-managed console demo:
-
-```bash
-mvn spring-boot:run
-```
-
-In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21+ SDK, then run `com.carservice.CarServiceApplication` using the Run action. The Spring `DemoRunner` demonstrates persisted order creation and lifecycle behavior.
 
 ## Package structure
 
@@ -88,7 +81,8 @@ In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21
 - `com.carservice.repository` — Spring Data JPA repositories and report projections.
 - `com.carservice.exception` — unchecked application and concurrency exceptions.
 - `com.carservice.pricing` — immutable pricing values, pricing context, calculator, and pricing rules.
-- `com.carservice.demo` — Spring-managed console scenarios.
+- `com.carservice.web.controller`, `com.carservice.web.dto`, `com.carservice.web.mapper`, and `com.carservice.web.error` — REST endpoints, API records, mapping, and RFC 9457 errors.
+- `http` — IntelliJ HTTP Client requests and local environment configuration.
 - `com.carservice.unit`, `com.carservice.integration`, and `com.carservice.e2e` — tagged JUnit 5 test levels; the integration and E2E tests share a PostgreSQL Testcontainers base.
 
 ## Class diagram
@@ -187,7 +181,7 @@ The mechanic is the only resource assigned to an order. The project intentionall
 
 ## Pricing
 
-The demo configures rules in this order:
+The application configures rules in this order:
 
 1. `UrgentSurchargeRule`
 2. `ClientDiscountRule`
@@ -208,15 +202,6 @@ Pass the new rule in the list supplied to `PricingRuleEngine`; the engine itself
 
 `RepairOrderManager.findById(id)` returns `Optional.empty()` when no order exists. `RepairOrderService.getOrder(id)` converts that result into `OrderNotFoundException` with the message `Repair order #<id> was not found`.
 
-## Tests and expected demo values
+## Tests
 
 The test suite covers domain invariants, base totals, pricing rules and calculator behavior, repository behavior, application-service transitions, persistence interactions, pricing, and failure-state preservation. Tests use JUnit 5 and Mockito.
-
-The demo produces these key values:
-
-- Regular URGENT base price: `280.50`
-- Regular URGENT commercial price: `305.50`
-- Corporate URGENT commercial price: `267.45`
-- Corporate NORMAL commercial price: `246.20`
-- Cheap order base price: `10.00`
-- Cheap order final price with the `50.00` minimum: `50.00`

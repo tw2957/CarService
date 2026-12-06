@@ -186,8 +186,10 @@ class RestControllerWebMvcTest {
     void jobsCanBeReadCreatedInBatchAndCompleted() throws Exception {
         when(repairOrderService.getJobs(40L)).thenReturn(List.of(job));
         when(repairOrderService.getJob(40L, 50L)).thenReturn(job);
+        RepairJob persistedSingleJob = TestFixtures.job(new BigDecimal("20.00"), new BigDecimal("30.00"));
+        TestFixtures.withId(persistedSingleJob, 51L);
         when(repairOrderService.addJob(eq(40L), any(RepairJob.class))).thenAnswer(invocation -> {
-            TestFixtures.withId(invocation.getArgument(1), 51L);
+            order.addJob(persistedSingleJob);
             return order;
         });
 
@@ -212,7 +214,7 @@ class RestControllerWebMvcTest {
         TestFixtures.withId(secondNewJob, 53L);
         order.addJob(firstNewJob);
         order.addJob(secondNewJob);
-        when(repairOrderService.getJobs(40L)).thenReturn(List.of(job));
+        when(repairOrderService.getJobs(40L)).thenReturn(List.of(job, persistedSingleJob));
         when(repairOrderService.addJobs(eq(40L), anyList())).thenReturn(order);
 
         mockMvc.perform(post("/api/orders/40/jobs/batch")

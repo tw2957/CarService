@@ -95,8 +95,15 @@ public class RepairOrderController {
             @Valid @RequestBody AddJobRequest request
     ) {
         RepairJob job = mapper.toDomain(request);
-        repairOrderService.addJob(orderId, job);
-        JobResponse response = mapper.toResponse(job);
+        Set<Long> existingJobIds = repairOrderService.getJobs(orderId).stream()
+                .map(RepairJob::getId)
+                .collect(Collectors.toSet());
+        RepairOrder updatedOrder = repairOrderService.addJob(orderId, job);
+        JobResponse response = updatedOrder.getJobs().stream()
+                .filter(persistedJob -> !existingJobIds.contains(persistedJob.getId()))
+                .map(mapper::toResponse)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("The saved repair job could not be identified."));
         return ResponseEntity.created(ServletUriComponentsBuilder.fromCurrentRequest()
                         .path("/{jobId}")
                         .buildAndExpand(response.id())
