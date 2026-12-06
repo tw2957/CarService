@@ -1,0 +1,12 @@
+# Project rules
+- Java 21, Maven, Spring Boot 4.1.x (never lower than 4), Spring Data JPA, PostgreSQL 18 in Docker (docker-compose.yml), Flyway, JUnit 5, Mockito, Testcontainers.
+- Read docs/LAB4_REQUIREMENTS.md before every task; at the end report which requirement IDs the task touched (DONE/PARTIAL + evidence). Never commit.
+- Constructor injection only, no field @Autowired, no Lombok. All collection processing with Stream API (no for/while over collections). No Linked* collections.
+- Schema only through Flyway (ddl-auto=validate); never edit an applied migration, add V<n>__*.sql. spring.jpa.open-in-view stays false: every association a DTO mapper reads must be fetched by the query.
+- Layers: web (controller/dto/mapper/error) -> service -> manager -> repository (Spring Data) -> domain. Services use managers only. Managers return Optional and never throw not-found; services decide. Exceptions live in com.carservice.exception.
+- SQL/JPQL keywords in @Query are UPPERCASE; never use the JPQL alias "order".
+- Domain entities: non-final, protected no-arg constructor, no public setters for status or price, time only from the injected Clock.
+- Controllers: no business rules, no entities in signatures, no PUT/PATCH/DELETE for status.
+- Tests: com.carservice.unit (@Tag("unit")), com.carservice.integration (@Tag("integration")), com.carservice.e2e (@Tag("e2e")). Real PostgreSQL via Testcontainers only, never H2. E2E: HTTP only, no bean injection, no repositories, no JdbcTemplate, no @Transactional.
+- Boot 4 starters are modular: verify artifact names with `mvn -q dependency:resolve`. If JSON classes are needed, remember Boot 4 uses Jackson 3 by default.
+- Previous labs must keep working: all old unit tests stay green.
