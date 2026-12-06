@@ -31,7 +31,18 @@ The Docker volume is mounted at /var/lib/postgresql (PostgreSQL 18+). When upgra
 Run the unit tests without a database:
 
 ```bash
-mvn clean test
+mvn test -Dgroups=unit
+```
+
+## Running tests by level
+
+Integration and E2E tests require Docker and use PostgreSQL 18 through Testcontainers.
+
+```bash
+mvn test
+mvn test -Dgroups=unit
+mvn test -Dgroups=integration
+mvn test -Dgroups=e2e
 ```
 
 Start the Spring Boot application:
@@ -78,7 +89,7 @@ In IntelliJ IDEA, open the project as a Maven project, use the configured JDK 21
 - `com.carservice.exception` — unchecked application and concurrency exceptions.
 - `com.carservice.pricing` — immutable pricing values, pricing context, calculator, and pricing rules.
 - `com.carservice.demo` — Spring-managed console scenarios.
-- `src/test/java` — JUnit 5 and Mockito tests for the domain, pricing, managers, persistence, and services.
+- `com.carservice.unit`, `com.carservice.integration`, and `com.carservice.e2e` — tagged JUnit 5 test levels; the integration and E2E tests share a PostgreSQL Testcontainers base.
 
 ## Class diagram
 

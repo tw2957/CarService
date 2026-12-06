@@ -1,4 +1,4 @@
-package com.carservice;
+package com.carservice.unit;
 
 import com.carservice.domain.Car;
 import com.carservice.domain.Client;
@@ -9,10 +9,12 @@ import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.exception.RepairJobNotFoundException;
+import com.carservice.exception.DuplicateVinException;
 import com.carservice.manager.CarManager;
 import com.carservice.manager.ClientManager;
 import com.carservice.manager.MechanicManager;
 import com.carservice.service.CarService;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -33,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@Tag("unit")
 class DomainInvariantTest {
 
     @ParameterizedTest
@@ -247,8 +250,8 @@ class DomainInvariantTest {
         fixture.service().registerCar(first);
 
         // When
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
+        DuplicateVinException exception = assertThrows(
+                DuplicateVinException.class,
                 () -> fixture.service().registerCar(duplicate)
         );
 

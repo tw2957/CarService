@@ -1,4 +1,4 @@
-package com.carservice;
+package com.carservice.integration;
 
 import com.carservice.domain.Car;
 import com.carservice.domain.Client;
@@ -21,22 +21,22 @@ import com.carservice.repository.OrderStatusCount;
 import com.carservice.repository.RepairOrderRepository;
 import com.carservice.service.CarService;
 import com.carservice.exception.OrderNotFoundException;
+import com.carservice.exception.DuplicateVinException;
+import com.carservice.manager.CarManager;
 import com.carservice.service.RepairOrderService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -49,6 +49,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -56,19 +57,18 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
-@Testcontainers
 @ActiveProfiles("test")
-class PersistenceConfigurationIntegrationTest {
-    @Container
-    @ServiceConnection
-    private static final PostgreSQLContainer POSTGRES =
-            new PostgreSQLContainer("postgres:18-alpine");
+@Tag("integration")
+class PersistenceConfigurationIntegrationTest extends AbstractPostgresTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private CarService carService;
+
+    @Autowired
+    private CarManager carManager;
 
     @Autowired
     private RepairOrderService orderService;
@@ -140,8 +140,49 @@ class PersistenceConfigurationIntegrationTest {
         );
 
         // When / Then
-        assertThrows(IllegalArgumentException.class, () -> carService.registerCar(duplicateVinCar));
-        assertThrows(DataIntegrityViolationException.class, () -> carRepository.save(duplicateVinCar));
+        assertThrows(DuplicateVinException.class, () -> carService.registerCar(duplicateVinCar));
+        assertThrows(DuplicateVinException.class, () -> carManager.save(duplicateVinCar));
+    }
+
+    @Test
+    void serviceFindersLoadResponseAssociationsOutsideTransactions() {
+        TestOrder testOrder = createOrder(OrderPriority.NORMAL);
+        RepairOrder orderWithJob = orderService.addJobs(
+                testOrder.order().getId(),
+                List.of(jobRequest("Detached read", "30.00", "20.00"))
+        );
+        orderService.assignMechanic(orderWithJob.getId(), testOrder.mechanic().getId());
+
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+        RepairOrder order = orderService.getOrder(orderWithJob.getId());
+        Car car = carService.getCar(testOrder.car().getId());
+        Client client = carService.getClient(testOrder.client().getId());
+        Mechanic mechanic = carService.getMechanic(testOrder.mechanic().getId());
+        Car carByVin = carService.findCarByVin(testOrder.car().getVin()).orElseThrow();
+        RepairOrder orderByStatus = orderService.findByStatus(OrderStatus.CREATED).stream()
+                .findFirst()
+                .orElseThrow();
+        RepairOrder orderByVin = orderService.findByCarVin(testOrder.car().getVin()).stream()
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(testOrder.car().getVin(), order.getCar().getVin());
+        assertEquals(testOrder.mechanic().getName(), order.getMechanic().getName());
+        assertEquals("Detached read", orderService.getJobs(order.getId()).get(0).getDescription());
+        assertEquals(order.getJobs().get(0).getId(), orderService.getJob(
+                order.getId(),
+                order.getJobs().get(0).getId()
+        ).getId());
+        assertEquals(testOrder.client().getName(), car.getOwner().getName());
+        assertEquals(testOrder.client().getName(), client.getName());
+        assertEquals(testOrder.mechanic().getName(), mechanic.getName());
+        assertEquals(testOrder.client().getName(), carByVin.getOwner().getName());
+        assertEquals(testOrder.mechanic().getName(), orderByStatus.getMechanic().getName());
+        assertEquals(testOrder.client().getName(), orderByStatus.getCar().getOwner().getName());
+        assertEquals("Detached read", orderByStatus.getJobs().get(0).getDescription());
+        assertEquals(testOrder.car().getVin(), orderByVin.getCar().getVin());
+        assertEquals(testOrder.mechanic().getName(), orderByVin.getMechanic().getName());
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
     }
 
     @Test

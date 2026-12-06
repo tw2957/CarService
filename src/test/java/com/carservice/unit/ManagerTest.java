@@ -1,14 +1,16 @@
-package com.carservice;
+package com.carservice.unit;
 
 import com.carservice.domain.Car;
 import com.carservice.domain.RepairOrder;
 import com.carservice.exception.ConcurrentOrderUpdateException;
+import com.carservice.exception.DuplicateVinException;
 import com.carservice.manager.CarManager;
 import com.carservice.manager.RepairOrderManager;
 import com.carservice.repository.CarRepository;
 import com.carservice.repository.RepairOrderRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ManagerTest {
     @Mock
     private CarRepository carRepository;
@@ -62,6 +65,38 @@ class ManagerTest {
         assertTrue(new CarManager(carRepository).existsByVin(" abc123 "));
         verify(carRepository).existsByVin("ABC123");
         verify(carRepository, never()).findByVin(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void carManagerTranslatesVinUniqueConstraintViolation() {
+        Car car = mock(Car.class);
+        when(car.getVin()).thenReturn("ABC123");
+        DataIntegrityViolationException failure =
+                new DataIntegrityViolationException("duplicate key violates cars_vin_key");
+        when(carRepository.save(car)).thenThrow(failure);
+
+        DuplicateVinException exception = assertThrows(
+                DuplicateVinException.class,
+                () -> new CarManager(carRepository).save(car)
+        );
+
+        assertEquals("A car with VIN 'ABC123' is already registered", exception.getMessage());
+        assertSame(failure, exception.getCause());
+    }
+
+    @Test
+    void carManagerRethrowsOtherDataIntegrityViolations() {
+        Car car = mock(Car.class);
+        DataIntegrityViolationException failure =
+                new DataIntegrityViolationException("violates another constraint");
+        when(carRepository.save(car)).thenThrow(failure);
+
+        DataIntegrityViolationException exception = assertThrows(
+                DataIntegrityViolationException.class,
+                () -> new CarManager(carRepository).save(car)
+        );
+
+        assertSame(failure, exception);
     }
 
     @Test

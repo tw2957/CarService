@@ -1,8 +1,9 @@
-package com.carservice;
+package com.carservice.unit;
 
 import com.carservice.pricing.PriceBreakdown;
 import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.UrgentSurchargeRule;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -10,6 +11,7 @@ import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+@Tag("unit")
 class UrgentSurchargeRuleTest {
     private final UrgentSurchargeRule rule = new UrgentSurchargeRule();
 

@@ -3,6 +3,10 @@ package com.carservice.service;
 import com.carservice.domain.Car;
 import com.carservice.domain.Client;
 import com.carservice.domain.Mechanic;
+import com.carservice.exception.CarNotFoundException;
+import com.carservice.exception.ClientNotFoundException;
+import com.carservice.exception.DuplicateVinException;
+import com.carservice.exception.MechanicNotFoundException;
 import com.carservice.manager.CarManager;
 import com.carservice.manager.ClientManager;
 import com.carservice.manager.MechanicManager;
@@ -48,7 +52,7 @@ public class CarService {
         Car registeredCar = requireNonNull(car, "Car");
         String vin = registeredCar.getVin();
         if (carManager.existsByVin(vin)) {
-            throw new IllegalArgumentException("A car with VIN '" + vin + "' is already registered");
+            throw new DuplicateVinException(vin);
         }
         if (registeredCar.getOwner().getId() == null
                 || !clientManager.existsById(registeredCar.getOwner().getId())) {
@@ -71,6 +75,21 @@ public class CarService {
 
     public Optional<Car> findCarByVin(String vin) {
         return carManager.findByVin(vin);
+    }
+
+    public Client getClient(long id) {
+        return clientManager.findById(id)
+                .orElseThrow(() -> new ClientNotFoundException(id));
+    }
+
+    public Car getCar(long id) {
+        return carManager.findById(id)
+                .orElseThrow(() -> new CarNotFoundException(id));
+    }
+
+    public Mechanic getMechanic(long id) {
+        return mechanicManager.findById(id)
+                .orElseThrow(() -> new MechanicNotFoundException(id));
     }
 
     public List<Client> getClients() {

@@ -1,4 +1,4 @@
-package com.carservice;
+package com.carservice.unit;
 
 import com.carservice.domain.Car;
 import com.carservice.domain.Client;

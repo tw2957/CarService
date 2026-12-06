@@ -22,20 +22,20 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, Long> 
             @Param("status") OrderStatus status
     );
 
-    @EntityGraph(attributePaths = "jobs")
+    @EntityGraph(attributePaths = {"jobs", "car.owner", "mechanic"})
     Optional<RepairOrder> findById(Long id);
 
-    @EntityGraph(attributePaths = "jobs")
+    @EntityGraph(attributePaths = {"jobs", "car.owner", "mechanic"})
     List<RepairOrder> findAll();
 
-    @EntityGraph(attributePaths = "jobs")
+    @EntityGraph(attributePaths = {"jobs", "car.owner", "mechanic"})
     @Query("SELECT DISTINCT ro FROM RepairOrder ro WHERE ro.status = :status")
     List<RepairOrder> findByStatus(@Param("status") OrderStatus status);
 
+    @EntityGraph(attributePaths = {"jobs", "car.owner", "mechanic"})
     @Query("""
             SELECT DISTINCT ro
             FROM RepairOrder ro
-            LEFT JOIN FETCH ro.jobs
             WHERE ro.car.vin = :vin
             """)
     List<RepairOrder> findByCarVin(@Param("vin") String vin);

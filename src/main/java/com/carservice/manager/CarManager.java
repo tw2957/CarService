@@ -1,7 +1,9 @@
 package com.carservice.manager;
 
 import com.carservice.domain.Car;
+import com.carservice.exception.DuplicateVinException;
 import com.carservice.repository.CarRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -17,7 +19,14 @@ public class CarManager {
     }
 
     public Car save(Car car) {
-        return repository.save(car);
+        try {
+            return repository.save(car);
+        } catch (DataIntegrityViolationException exception) {
+            if (isVinUniqueConstraintViolation(exception)) {
+                throw new DuplicateVinException(car.getVin(), exception);
+            }
+            throw exception;
+        }
     }
 
     public Optional<Car> findById(Long id) {
@@ -46,5 +55,23 @@ public class CarManager {
 
     static String normalizeVin(String vin) {
         return vin == null ? "" : vin.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static boolean isVinUniqueConstraintViolation(DataIntegrityViolationException exception) {
+        Throwable cause = exception;
+        while (cause != null) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
+                String constraintName = violation.getConstraintName();
+                if ("cars_vin_key".equals(constraintName)
+                        || "uk_cars_vin".equals(constraintName)) {
+                    return true;
+                }
+            }
+            cause = cause.getCause();
+        }
+
+        String message = exception.getMessage();
+        return message != null
+                && (message.contains("cars_vin_key") || message.contains("uk_cars_vin"));
     }
 }

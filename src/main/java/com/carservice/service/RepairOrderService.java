@@ -9,6 +9,7 @@ import com.carservice.domain.enums.OrderStatus;
 import com.carservice.exception.CarNotFoundException;
 import com.carservice.exception.MechanicNotFoundException;
 import com.carservice.exception.OrderNotFoundException;
+import com.carservice.exception.RepairJobNotFoundException;
 import com.carservice.manager.CarManager;
 import com.carservice.manager.MechanicManager;
 import com.carservice.manager.RepairOrderManager;
@@ -70,6 +71,17 @@ public class RepairOrderService {
     public RepairOrder getOrder(long id) {
         return repairOrderManager.findById(id)
                 .orElseThrow(() -> new OrderNotFoundException(id));
+    }
+
+    public List<RepairJob> getJobs(long orderId) {
+        return getOrder(orderId).getJobs();
+    }
+
+    public RepairJob getJob(long orderId, long jobId) {
+        return getOrder(orderId).getJobs().stream()
+                .filter(job -> job.getId() != null && jobId == job.getId())
+                .findFirst()
+                .orElseThrow(() -> new RepairJobNotFoundException(jobId));
     }
 
     public List<RepairOrder> findByStatus(OrderStatus status) {

@@ -1,4 +1,4 @@
-package com.carservice;
+package com.carservice.unit;
 
 import com.carservice.domain.Car;
 import com.carservice.domain.Client;
@@ -21,6 +21,7 @@ import com.carservice.service.CarService;
 import com.carservice.service.RepairOrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -56,6 +57,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 class RepairOrderServiceTest {
     private static void setJobId(RepairJob job, long id) {
         try {
@@ -172,6 +174,34 @@ class RepairOrderServiceTest {
 
             // When
             assertThrows(OrderNotFoundException.class, () -> service.getOrder(9999L));
+        }
+
+        @Test
+        void getJobsReturnsJobsFromTheRequestedOrder() {
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            RepairJob first = TestFixtures.job(BigDecimal.ONE, BigDecimal.TEN);
+            RepairJob second = TestFixtures.job(BigDecimal.TEN, BigDecimal.ONE);
+            setJobId(first, 10L);
+            setJobId(second, 20L);
+            order.addJob(first);
+            order.addJob(second);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
+
+            List<RepairJob> jobs = service.getJobs(1L);
+
+            assertEquals(List.of(first, second), jobs);
+        }
+
+        @Test
+        void getJobOnlyReturnsJobsBelongingToTheRequestedOrder() {
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            RepairJob job = TestFixtures.job(BigDecimal.ONE, BigDecimal.TEN);
+            setJobId(job, 10L);
+            order.addJob(job);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
+
+            assertSame(job, service.getJob(1L, 10L));
+            assertThrows(RepairJobNotFoundException.class, () -> service.getJob(1L, 20L));
         }
 
         @Test

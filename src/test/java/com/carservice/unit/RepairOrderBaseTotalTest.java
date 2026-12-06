@@ -1,10 +1,11 @@
-package com.carservice;
+package com.carservice.unit;
 
 import com.carservice.domain.Client;
 import com.carservice.domain.Car;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -12,6 +13,7 @@ import java.time.Clock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+@Tag("unit")
 class RepairOrderBaseTotalTest {
 
     @Test

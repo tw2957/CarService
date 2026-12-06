@@ -1,4 +1,4 @@
-package com.carservice;
+package com.carservice.unit;
 
 import com.carservice.domain.RepairOrder;
 import com.carservice.pricing.ClientDiscountRule;
@@ -7,6 +7,7 @@ import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRule;
 import com.carservice.pricing.PricingRuleEngine;
 import com.carservice.pricing.UrgentSurchargeRule;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -21,6 +22,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+@Tag("unit")
 class PricingRuleEngineTest {
     private static final PricingRule URGENT = new UrgentSurchargeRule();
     private static final PricingRule DISCOUNT = new ClientDiscountRule();
