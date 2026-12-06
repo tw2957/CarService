@@ -5,10 +5,13 @@ import com.carservice.domain.enums.OrderStatus;
 import com.carservice.exception.ConcurrentOrderUpdateException;
 import com.carservice.repository.RepairOrderRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @Component
@@ -49,6 +52,22 @@ public class RepairOrderManager {
 
     public List<RepairOrder> findAll() {
         return repository.findAll();
+    }
+
+    public Page<RepairOrder> findPage(OrderStatus status, Pageable pageable) {
+        return status == null
+                ? repository.findAll(pageable)
+                : repository.findPageByStatus(status, pageable);
+    }
+
+    public void loadJobs(List<RepairOrder> orders) {
+        List<Long> orderIds = orders.stream()
+                .map(RepairOrder::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (!orderIds.isEmpty()) {
+            repository.findAllWithJobsByIdIn(orderIds);
+        }
     }
 
     public List<RepairOrder> findByStatus(OrderStatus status) {

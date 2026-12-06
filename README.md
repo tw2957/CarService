@@ -31,6 +31,12 @@ mvn spring-boot:run
 
 The application listens at `http://localhost:8080`. Flyway applies the database migrations at startup. The Docker volume is mounted at `/var/lib/postgresql`; when upgrading from an older PostgreSQL data format, remove the volume with `docker compose down -v` before starting the database again.
 
+## List orders
+
+`GET /api/orders` returns a `PageResponse` with `content`, `page`, `size`, `totalElements`, and `totalPages`. It accepts `page` (default `0`), `size` (default `20`), optional `status`, and `sort` values using `field,asc` or `field,desc` syntax. Sort fields are limited to `id`, `createdAt`, `status`, and `priority`; repeated `sort` parameters are allowed. Without a sort, orders are sorted by `createdAt` descending and then `id` descending. A requested size above 50 is clamped to 50. Negative pages, sizes below 1, and unsupported sort fields or directions return HTTP 400 with `application/problem+json`.
+
+The order page query does not fetch the jobs collection. The jobs for the returned page are loaded together by a second query, so SQL statement count remains bounded as page size increases.
+
 ## Run the IntelliJ HTTP collection
 
 Open `http/car-service.http` in IntelliJ IDEA, select the `local` environment from `http/http-client.env.json`, and use **Run all requests in file**. The collection stores generated resource IDs in HTTP-client global variables and runs its positive lifecycle and negative error scenarios in order. The invalid batch is followed by a GET request whose response handler asserts that no jobs were saved.

@@ -16,6 +16,8 @@ import com.carservice.manager.RepairOrderManager;
 import com.carservice.pricing.PriceBreakdown;
 import com.carservice.pricing.PricingContext;
 import com.carservice.pricing.PricingRuleEngine;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -90,6 +92,12 @@ public class RepairOrderService {
 
     public List<RepairOrder> findByStatus(OrderStatus status) {
         return repairOrderManager.findByStatus(status);
+    }
+
+    public Page<RepairOrder> getOrders(Pageable pageable, OrderStatus status) {
+        Page<RepairOrder> orders = repairOrderManager.findPage(status, pageable);
+        repairOrderManager.loadJobs(orders.getContent());
+        return orders;
     }
 
     public List<RepairOrder> findByCarVin(String vin) {

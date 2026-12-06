@@ -444,3 +444,6 @@ client.test("invalid batch saved no jobs", function() {
   client.assert(response.body.length === 0, "Expected no jobs after rejected batch");
 });
 %}
+
+### List created orders with pagination and sorting — expected: 200 OK
+GET {{host}}/api/orders?page=0&size=20&sort=createdAt,desc&status=CREATED

@@ -2,6 +2,8 @@ package com.carservice.repository;
 
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -28,9 +30,23 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, Long> 
     @EntityGraph(attributePaths = {"jobs", "car.owner", "mechanic"})
     List<RepairOrder> findAll();
 
+    @EntityGraph(attributePaths = {"car", "mechanic"})
+    @Override
+    Page<RepairOrder> findAll(Pageable pageable);
+
     @EntityGraph(attributePaths = {"jobs", "car.owner", "mechanic"})
     @Query("SELECT DISTINCT ro FROM RepairOrder ro WHERE ro.status = :status")
     List<RepairOrder> findByStatus(@Param("status") OrderStatus status);
+
+    @EntityGraph(attributePaths = {"car", "mechanic"})
+    @Query("SELECT ro FROM RepairOrder ro WHERE ro.status = :status")
+    Page<RepairOrder> findPageByStatus(
+            @Param("status") OrderStatus status,
+            Pageable pageable
+    );
+
+    @Query("SELECT DISTINCT ro FROM RepairOrder ro LEFT JOIN FETCH ro.jobs WHERE ro.id IN :orderIds")
+    List<RepairOrder> findAllWithJobsByIdIn(@Param("orderIds") List<Long> orderIds);
 
     @EntityGraph(attributePaths = {"jobs", "car.owner", "mechanic"})
     @Query("""

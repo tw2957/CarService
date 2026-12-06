@@ -10,11 +10,17 @@ import com.carservice.web.dto.AssignMechanicRequest;
 import com.carservice.web.dto.CreateOrderRequest;
 import com.carservice.web.dto.JobResponse;
 import com.carservice.web.dto.OrderResponse;
+import com.carservice.web.dto.OrderPageRequest;
+import com.carservice.web.dto.PageResponse;
 import com.carservice.web.dto.PriceResponse;
 import com.carservice.web.mapper.CarServiceWebMapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,10 +39,16 @@ import java.util.stream.Collectors;
 public class RepairOrderController {
     private final RepairOrderService repairOrderService;
     private final CarServiceWebMapper mapper;
+    private final int maxPageSize;
 
-    public RepairOrderController(RepairOrderService repairOrderService, CarServiceWebMapper mapper) {
+    public RepairOrderController(
+            RepairOrderService repairOrderService,
+            CarServiceWebMapper mapper,
+            @Value("${spring.data.web.pageable.max-page-size:50}") int maxPageSize
+    ) {
         this.repairOrderService = repairOrderService;
         this.mapper = mapper;
+        this.maxPageSize = maxPageSize;
     }
 
     @PostMapping
@@ -57,13 +69,22 @@ public class RepairOrderController {
     }
 
     @GetMapping
-    public ResponseEntity<List<OrderResponse>> getOrders(
+    public ResponseEntity<PageResponse<OrderResponse>> getOrders(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam MultiValueMap<String, String> queryParameters,
             @RequestParam(required = false) OrderStatus status
     ) {
-        List<RepairOrder> orders = status == null
-                ? repairOrderService.getOrders()
-                : repairOrderService.findByStatus(status);
-        return ResponseEntity.ok(orders.stream().map(mapper::toResponse).toList());
+        String[] sort = queryParameters.getOrDefault("sort", List.of()).toArray(String[]::new);
+        Pageable pageable = OrderPageRequest.toPageable(page, size, sort, maxPageSize);
+        Page<RepairOrder> orders = repairOrderService.getOrders(pageable, status);
+        return ResponseEntity.ok(new PageResponse<>(
+                orders.getContent().stream().map(mapper::toResponse).toList(),
+                orders.getNumber(),
+                orders.getSize(),
+                orders.getTotalElements(),
+                orders.getTotalPages()
+        ));
     }
 
     @GetMapping("/{id}/price")

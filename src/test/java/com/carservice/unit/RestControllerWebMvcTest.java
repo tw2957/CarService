@@ -22,9 +22,16 @@ import com.carservice.web.mapper.CarServiceWebMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -32,11 +39,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.hamcrest.Matchers.endsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -152,8 +162,10 @@ class RestControllerWebMvcTest {
     void orderCreateGetListAndPriceReturnExpectedJson() throws Exception {
         when(repairOrderService.createOrder("TESTVIN000000001", OrderPriority.NORMAL)).thenReturn(order);
         when(repairOrderService.getOrder(40L)).thenReturn(order);
-        when(repairOrderService.getOrders()).thenReturn(List.of(order));
-        when(repairOrderService.findByStatus(OrderStatus.CREATED)).thenReturn(List.of(order));
+        when(repairOrderService.getOrders(any(Pageable.class), isNull()))
+                .thenAnswer(invocation -> pageWithOrder(invocation.getArgument(0)));
+        when(repairOrderService.getOrders(any(Pageable.class), eq(OrderStatus.CREATED)))
+                .thenAnswer(invocation -> pageWithOrder(invocation.getArgument(0)));
         when(repairOrderService.calculateBasePrice(40L)).thenReturn(new BigDecimal("40.00"));
         when(repairOrderService.calculateFinalPrice(40L)).thenReturn(new BigDecimal("45.00"));
 
@@ -172,14 +184,45 @@ class RestControllerWebMvcTest {
                 .andExpect(jsonPath("$.mechanicName").value("Test Mechanic"));
         mockMvc.perform(get("/api/orders"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(40));
+                .andExpect(jsonPath("$.content[0].id").value(40))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
         mockMvc.perform(get("/api/orders").param("status", "CREATED"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].status").value("CREATED"));
+                .andExpect(jsonPath("$.content[0].status").value("CREATED"));
         mockMvc.perform(get("/api/orders/40/price"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.basePrice").value(40.0))
                 .andExpect(jsonPath("$.finalPrice").value(45.0));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidOrderPageParameters")
+    void invalidOrderPageParametersReturnProblemDetails(String parameter, String value) throws Exception {
+        mockMvc.perform(get("/api/orders").param(parameter, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void acceptsAllowedSortAndAppendsStableIdOrdering() throws Exception {
+        when(repairOrderService.getOrders(any(Pageable.class), isNull()))
+                .thenAnswer(invocation -> pageWithOrder(invocation.getArgument(0)));
+
+        mockMvc.perform(get("/api/orders").param("sort", "createdAt,asc"))
+                .andExpect(status().isOk());
+
+        verify(repairOrderService).getOrders(argThat(pageable -> {
+            Sort.Order createdAtOrder = pageable.getSort().getOrderFor("createdAt");
+            Sort.Order idOrder = pageable.getSort().getOrderFor("id");
+            return createdAtOrder != null
+                    && createdAtOrder.isAscending()
+                    && idOrder != null
+                    && idOrder.isDescending();
+        }), isNull());
     }
 
     @Test
@@ -326,5 +369,20 @@ class RestControllerWebMvcTest {
         inProgress.startProgress(false);
         inProgress.completeJob(50L);
         return inProgress;
+    }
+
+    private Page<RepairOrder> pageWithOrder(Pageable pageable) {
+        return new PageImpl<>(List.of(order), pageable, 1);
+    }
+
+    private static Stream<Arguments> invalidOrderPageParameters() {
+        return Stream.of(
+                Arguments.of("page", "-1"),
+                Arguments.of("size", "0"),
+                Arguments.of("size", "-1"),
+                Arguments.of("sort", "unknown,asc"),
+                Arguments.of("sort", "createdAt,side"),
+                Arguments.of("sort", "id,asc,createdAt,desc")
+        );
     }
 }
