@@ -1,0 +1,328 @@
+package com.carservice.unit;
+
+import com.carservice.exception.CarNotFoundException;
+import com.carservice.exception.ClientNotFoundException;
+import com.carservice.exception.MechanicNotFoundException;
+import com.carservice.exception.OrderNotFoundException;
+import com.carservice.domain.Car;
+import com.carservice.domain.Client;
+import com.carservice.domain.Mechanic;
+import com.carservice.domain.RepairJob;
+import com.carservice.domain.RepairOrder;
+import com.carservice.domain.enums.OrderPriority;
+import com.carservice.domain.enums.OrderStatus;
+import com.carservice.service.CarService;
+import com.carservice.service.RepairOrderService;
+import com.carservice.web.controller.CarController;
+import com.carservice.web.controller.ClientController;
+import com.carservice.web.controller.MechanicController;
+import com.carservice.web.controller.RepairOrderController;
+import com.carservice.web.error.GlobalExceptionHandler;
+import com.carservice.web.mapper.CarServiceWebMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+
+import static org.hamcrest.Matchers.endsWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(controllers = {
+        ClientController.class,
+        CarController.class,
+        MechanicController.class,
+        RepairOrderController.class
+})
+@Import({CarServiceWebMapper.class, GlobalExceptionHandler.class})
+@Tag("unit")
+class RestControllerWebMvcTest {
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private CarService carService;
+
+    @MockitoBean
+    private RepairOrderService repairOrderService;
+
+    private Client client;
+    private Car car;
+    private Mechanic mechanic;
+    private RepairOrder order;
+    private RepairJob job;
+
+    @BeforeEach
+    void setUp() {
+        client = TestFixtures.client();
+        TestFixtures.withId(client, 10L);
+        car = TestFixtures.car(client);
+        TestFixtures.withId(car, 20L);
+        mechanic = TestFixtures.mechanic();
+        TestFixtures.withId(mechanic, 30L);
+        order = new RepairOrder(car, OrderPriority.NORMAL, Instant.parse("2025-01-02T03:04:05Z"));
+        TestFixtures.withId(order, 40L);
+        job = TestFixtures.job(new BigDecimal("15.00"), new BigDecimal("25.00"));
+        TestFixtures.withId(job, 50L);
+        order.addJob(job);
+        order.assignMechanic(mechanic, false);
+    }
+
+    @Test
+    void clientCreateAndGetReturnExpectedStatusLocationAndJson() throws Exception {
+        when(carService.registerClient(any(Client.class))).thenReturn(client);
+        when(carService.getClient(10L)).thenReturn(client);
+
+        mockMvc.perform(post("/api/clients")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Test Client","phone":"+380501234567","email":"test@example.com"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", endsWith("/api/clients/10")))
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.name").value("Test Client"))
+                .andExpect(jsonPath("$.companyName").doesNotExist());
+
+        mockMvc.perform(get("/api/clients/10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("test@example.com"));
+    }
+
+    @Test
+    void carCreateLoadsOwnerAndGetReturnsExpectedJson() throws Exception {
+        when(carService.getClient(10L)).thenReturn(client);
+        when(carService.registerCar(any(Car.class))).thenReturn(car);
+        when(carService.getCar(20L)).thenReturn(car);
+
+        mockMvc.perform(post("/api/cars")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"vin":"TESTVIN000000001","brand":"Test","model":"Model","year":2020,"ownerId":10}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", endsWith("/api/cars/20")))
+                .andExpect(jsonPath("$.vin").value(car.getVin()))
+                .andExpect(jsonPath("$.ownerId").value(10));
+        verify(carService).getClient(10L);
+
+        mockMvc.perform(get("/api/cars/20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ownerId").value(10));
+    }
+
+    @Test
+    void mechanicCreateAndGetReturnExpectedStatusLocationAndJson() throws Exception {
+        when(carService.registerMechanic(any(Mechanic.class))).thenReturn(mechanic);
+        when(carService.getMechanic(30L)).thenReturn(mechanic);
+
+        mockMvc.perform(post("/api/mechanics")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Test Mechanic","specialization":"General"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", endsWith("/api/mechanics/30")))
+                .andExpect(jsonPath("$.specialization").value("General"));
+
+        mockMvc.perform(get("/api/mechanics/30"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Test Mechanic"));
+    }
+
+    @Test
+    void orderCreateGetListAndPriceReturnExpectedJson() throws Exception {
+        when(repairOrderService.createOrder("TESTVIN000000001", OrderPriority.NORMAL)).thenReturn(order);
+        when(repairOrderService.getOrder(40L)).thenReturn(order);
+        when(repairOrderService.getOrders()).thenReturn(List.of(order));
+        when(repairOrderService.findByStatus(OrderStatus.CREATED)).thenReturn(List.of(order));
+        when(repairOrderService.calculateBasePrice(40L)).thenReturn(new BigDecimal("40.00"));
+        when(repairOrderService.calculateFinalPrice(40L)).thenReturn(new BigDecimal("45.00"));
+
+        mockMvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"vin":"TESTVIN000000001","priority":"NORMAL"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", endsWith("/api/orders/40")))
+                .andExpect(jsonPath("$.carVin").value("TESTVIN000000001"))
+                .andExpect(jsonPath("$.jobs[0].id").value(50));
+
+        mockMvc.perform(get("/api/orders/40"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mechanicName").value("Test Mechanic"));
+        mockMvc.perform(get("/api/orders"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(40));
+        mockMvc.perform(get("/api/orders").param("status", "CREATED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("CREATED"));
+        mockMvc.perform(get("/api/orders/40/price"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.basePrice").value(40.0))
+                .andExpect(jsonPath("$.finalPrice").value(45.0));
+    }
+
+    @Test
+    void jobsCanBeReadCreatedInBatchAndCompleted() throws Exception {
+        when(repairOrderService.getJobs(40L)).thenReturn(List.of(job));
+        when(repairOrderService.getJob(40L, 50L)).thenReturn(job);
+        when(repairOrderService.addJob(eq(40L), any(RepairJob.class))).thenAnswer(invocation -> {
+            TestFixtures.withId(invocation.getArgument(1), 51L);
+            return order;
+        });
+
+        mockMvc.perform(get("/api/orders/40/jobs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(50));
+        mockMvc.perform(get("/api/orders/40/jobs/50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value("Test repair job"));
+        mockMvc.perform(post("/api/orders/40/jobs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description":"New repair job","laborCost":30.00,"partsCost":20.00}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", endsWith("/api/orders/40/jobs/51")))
+                .andExpect(jsonPath("$.id").value(51));
+
+        RepairJob firstNewJob = TestFixtures.job(new BigDecimal("20.00"), new BigDecimal("30.00"));
+        RepairJob secondNewJob = TestFixtures.job(new BigDecimal("40.00"), new BigDecimal("50.00"));
+        TestFixtures.withId(firstNewJob, 52L);
+        TestFixtures.withId(secondNewJob, 53L);
+        order.addJob(firstNewJob);
+        order.addJob(secondNewJob);
+        when(repairOrderService.getJobs(40L)).thenReturn(List.of(job));
+        when(repairOrderService.addJobs(eq(40L), anyList())).thenReturn(order);
+
+        mockMvc.perform(post("/api/orders/40/jobs/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"jobs":[
+                                  {"description":"Batch one","laborCost":30.00,"partsCost":20.00},
+                                  {"description":"Batch two","laborCost":50.00,"partsCost":40.00}
+                                ]}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].id").value(52))
+                .andExpect(jsonPath("$[1].id").value(53));
+
+        RepairOrder inProgressOrder = createInProgressOrderWithCompletedJob();
+        RepairJob completedJob = inProgressOrder.getJobs().get(0);
+        when(repairOrderService.completeJob(40L, 50L)).thenReturn(inProgressOrder);
+        when(repairOrderService.getJob(40L, 50L)).thenReturn(completedJob);
+        mockMvc.perform(post("/api/orders/40/jobs/50/complete"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(50))
+                .andExpect(jsonPath("$.completed").value(true));
+    }
+
+    @Test
+    void stateActionsReturnOrderAndCancelReturnsNoContent() throws Exception {
+        when(repairOrderService.diagnose(40L)).thenReturn(order);
+        when(repairOrderService.approve(40L)).thenReturn(order);
+        when(repairOrderService.assignMechanic(40L, 30L)).thenReturn(order);
+        when(repairOrderService.startProgress(40L)).thenReturn(order);
+        when(repairOrderService.complete(40L)).thenReturn(order);
+        when(repairOrderService.cancel(40L)).thenReturn(order);
+
+        mockMvc.perform(post("/api/orders/40/diagnose"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(40));
+        mockMvc.perform(post("/api/orders/40/approve"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CREATED"));
+        mockMvc.perform(post("/api/orders/40/assign-mechanic")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"mechanicId":30}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mechanicId").value(30));
+        mockMvc.perform(post("/api/orders/40/start"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/orders/40/complete"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/orders/40/cancel"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+    }
+
+    @Test
+    void invalidRequestBodyReturnsProblemDetailWithFieldErrors() throws Exception {
+        mockMvc.perform(post("/api/clients")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"","phone":"","email":"not-an-email"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.detail").exists())
+                .andExpect(jsonPath("$.instance").value("/api/clients"))
+                .andExpect(jsonPath("$.errors[0].field").exists())
+                .andExpect(jsonPath("$.errors[0].message").exists());
+    }
+
+    @Test
+    void missingResourcesReturnProblemDetailFromControllers() throws Exception {
+        when(carService.getClient(404L)).thenThrow(new ClientNotFoundException(404L));
+        when(carService.getCar(404L)).thenThrow(new CarNotFoundException(404L));
+        when(carService.getMechanic(404L)).thenThrow(new MechanicNotFoundException(404L));
+        when(repairOrderService.getOrder(404L)).thenThrow(new OrderNotFoundException(404L));
+
+        assertNotFound("/api/clients/404");
+        assertNotFound("/api/cars/404");
+        assertNotFound("/api/mechanics/404");
+        assertNotFound("/api/orders/404");
+    }
+
+    private void assertNotFound(String path) throws Exception {
+        mockMvc.perform(get(path))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.title").value("Not Found"))
+                .andExpect(jsonPath("$.detail").exists())
+                .andExpect(jsonPath("$.instance").value(path));
+    }
+
+    private RepairOrder createInProgressOrderWithCompletedJob() {
+        RepairOrder inProgress = new RepairOrder(
+                car,
+                OrderPriority.NORMAL,
+                Instant.parse("2025-01-02T03:04:05Z")
+        );
+        TestFixtures.withId(inProgress, 40L);
+        RepairJob completed = TestFixtures.job(new BigDecimal("15.00"), new BigDecimal("25.00"));
+        TestFixtures.withId(completed, 50L);
+        inProgress.addJob(completed);
+        inProgress.diagnose();
+        inProgress.approve();
+        inProgress.assignMechanic(mechanic, false);
+        inProgress.startProgress(false);
+        inProgress.completeJob(50L);
+        return inProgress;
+    }
+}
