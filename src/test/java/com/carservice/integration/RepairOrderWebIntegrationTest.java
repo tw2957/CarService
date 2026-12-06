@@ -35,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Tag("integration")
-class RepairOrderWebIntegrationTest extends AbstractPostgresTest {
+class RepairOrderWebIntegrationTest extends AbstractIsolatedDatabaseTest {
     @Autowired
     private MockMvc mockMvc;
 

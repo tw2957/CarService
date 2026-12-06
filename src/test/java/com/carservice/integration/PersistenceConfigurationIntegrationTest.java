@@ -58,7 +58,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest
 @ActiveProfiles("test")
 @Tag("integration")
-class PersistenceConfigurationIntegrationTest extends AbstractPostgresTest {
+class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

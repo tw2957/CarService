@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Tag("integration")
-class RepairOrderPaginationIntegrationTest extends AbstractPostgresTest {
+class RepairOrderPaginationIntegrationTest extends AbstractIsolatedDatabaseTest {
     private static final int ORDER_COUNT = 55;
     private static final Instant FIRST_CREATED_AT = Instant.parse("2025-01-01T00:00:00Z");
 

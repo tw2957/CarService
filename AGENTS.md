@@ -10,3 +10,4 @@
 - Tests: com.carservice.unit (@Tag("unit")), com.carservice.integration (@Tag("integration")), com.carservice.e2e (@Tag("e2e")). Real PostgreSQL via Testcontainers only, never H2. E2E: HTTP only, no bean injection, no repositories, no JdbcTemplate, no @Transactional.
 - Boot 4 starters are modular: verify artifact names with `mvn -q dependency:resolve`. If JSON classes are needed, remember Boot 4 uses Jackson 3 by default.
 - Previous labs must keep working: all old unit tests stay green.
+- Never put the database product in names of classes, files or methods ("Postgres", "PostgreSQL"). Use neutral names (Database, Container, Configuration, or the scenario). Library types like PostgreSQLContainer and the image tag are fine.

@@ -60,6 +60,8 @@ mvn test -Dgroups=integration
 mvn test -Dgroups=e2e
 ```
 
+E2E tests isolate themselves without database access: each test creates its own clients, cars, mechanics, and orders through the HTTP API, using unique names and generated 17-character VINs. Tests check list results by filtering for the IDs they created, so they do not depend on an empty database or run order. E2E tests must not use `@Transactional`: the application handles each HTTP request on a server worker thread in its own transaction, while a test transaction is bound to the test thread, so the server commits independently and the test transaction cannot roll those changes back.
+
 Stop PostgreSQL:
 
 ```bash
