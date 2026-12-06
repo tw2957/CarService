@@ -26,7 +26,6 @@ import com.carservice.manager.CarManager;
 import com.carservice.service.RepairOrderService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -93,13 +92,6 @@ class PersistenceConfigurationIntegrationTest extends AbstractPostgresTest {
 
     @PersistenceContext
     private EntityManager entityManager;
-
-    @BeforeEach
-    void cleanDatabase() {
-        jdbcTemplate.execute(
-                "TRUNCATE TABLE repair_jobs, repair_orders, cars, mechanics, clients RESTART IDENTITY CASCADE"
-        );
-    }
 
     @Test
     void savesAndReloadsOrderWithJobsStatusAndMechanicFromDatabase() {
@@ -316,29 +308,14 @@ class PersistenceConfigurationIntegrationTest extends AbstractPostgresTest {
         orderService.approve(order.getId());
         orderService.assignMechanic(order.getId(), testOrder.mechanic().getId());
         orderService.startProgress(order.getId());
+        OrderSnapshot before = orderSnapshot(order.getId());
 
         // When
         assertThrows(IllegalStateException.class, () -> orderService.complete(order.getId()));
 
         // Then
-        assertEquals(
-                "IN_PROGRESS",
-                jdbcTemplate.queryForObject(
-                        "SELECT status FROM repair_orders WHERE id = ?",
-                        String.class,
-                        order.getId()
-                )
-        );
-        assertNull(jdbcTemplate.queryForObject(
-                "SELECT final_price FROM repair_orders WHERE id = ?",
-                BigDecimal.class,
-                order.getId()
-        ));
-        assertNull(jdbcTemplate.queryForObject(
-                "SELECT completed_at FROM repair_orders WHERE id = ?",
-                java.time.OffsetDateTime.class,
-                order.getId()
-        ));
+        assertEquals("IN_PROGRESS", before.status());
+        assertEquals(before, orderSnapshot(order.getId()));
     }
 
     @Test
@@ -351,17 +328,14 @@ class PersistenceConfigurationIntegrationTest extends AbstractPostgresTest {
                 jobRequest("Second valid job", "20.00", "20.00"),
                 jobRequest("Invalid third job", "-1.00", "0.00")
         );
+        OrderSnapshot before = orderSnapshot(orderId);
 
         // When
         assertThrows(IllegalArgumentException.class, () -> orderService.addJobs(orderId, requests));
 
         // Then
-        Integer savedJobCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM repair_jobs WHERE repair_order_id = ?",
-                Integer.class,
-                orderId
-        );
-        assertEquals(0, savedJobCount);
+        assertEquals(0, before.jobCount());
+        assertEquals(before, orderSnapshot(orderId));
     }
 
     @Test
@@ -530,6 +504,33 @@ class PersistenceConfigurationIntegrationTest extends AbstractPostgresTest {
                 new BigDecimal(laborCost),
                 new BigDecimal(partsCost)
         );
+    }
+
+    private OrderSnapshot orderSnapshot(long orderId) {
+        return jdbcTemplate.queryForObject("""
+                SELECT ro.status,
+                       ro.version,
+                       ro.final_price,
+                       ro.completed_at IS NOT NULL AS "completedAtPresent",
+                       (SELECT COUNT(*) FROM repair_jobs job WHERE job.repair_order_id = ro.id) AS "jobCount"
+                FROM repair_orders ro
+                WHERE ro.id = ?
+                """, (resultSet, rowNumber) -> new OrderSnapshot(
+                resultSet.getString("status"),
+                resultSet.getLong("version"),
+                resultSet.getBigDecimal("final_price"),
+                resultSet.getBoolean("completedAtPresent"),
+                resultSet.getInt("jobCount")
+        ), orderId);
+    }
+
+    private record OrderSnapshot(
+            String status,
+            long version,
+            BigDecimal finalPrice,
+            boolean completedAtPresent,
+            int jobCount
+    ) {
     }
 
     private record TestOrder(Client client, Car car, Mechanic mechanic, RepairOrder order) {

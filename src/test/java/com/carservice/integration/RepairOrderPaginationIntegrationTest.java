@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -43,9 +42,6 @@ class RepairOrderPaginationIntegrationTest extends AbstractPostgresTest {
     private MockMvc mockMvc;
 
     @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    @Autowired
     private ClientRepository clientRepository;
 
     @Autowired
@@ -61,9 +57,6 @@ class RepairOrderPaginationIntegrationTest extends AbstractPostgresTest {
 
     @BeforeEach
     void createOrders() {
-        jdbcTemplate.execute(
-                "TRUNCATE TABLE repair_jobs, repair_orders, cars, mechanics, clients RESTART IDENTITY CASCADE"
-        );
         Client client = clientRepository.save(new Client("Pagination Client", "+380501234567", "page@example.com"));
         Car car = carRepository.save(new Car(
                 "PAGINATIONVIN0001",
