@@ -8,6 +8,7 @@ import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
+import com.carservice.service.RepairOrderService;
 import com.carservice.web.dto.AddJobRequest;
 import com.carservice.web.dto.AddJobsRequest;
 import com.carservice.web.dto.CarResponse;
@@ -38,26 +39,32 @@ class CarServiceWebMapperTest {
 
     @Test
     void mapsRegularAndCorporateClientRequestsAndResponses() {
-        Client regular = mapper.toDomain(new CreateClientRequest(
+        // Given
+        CreateClientRequest regularRequest = new CreateClientRequest(
                 "Regular Client",
                 "+380501234567",
                 "regular@example.com",
                 null,
                 null,
                 null
-        ));
-        CorporateClient corporate = assertInstanceOf(
-                CorporateClient.class,
-                mapper.toDomain(new CreateClientRequest(
-                        "Corporate Contact",
-                        "+380671234567",
-                        "corporate@example.com",
-                        "Example Corp",
-                        new BigDecimal("12.5"),
-                        new BigDecimal("7")
-                ))
+        );
+        CreateClientRequest corporateRequest = new CreateClientRequest(
+                "Corporate Contact",
+                "+380671234567",
+                "corporate@example.com",
+                "Example Corp",
+                new BigDecimal("12.5"),
+                new BigDecimal("7")
         );
 
+        // When
+        Client regular = mapper.toDomain(regularRequest);
+        CorporateClient corporate = assertInstanceOf(
+                CorporateClient.class,
+                mapper.toDomain(corporateRequest)
+        );
+
+        // Then
         assertEquals("Regular Client", regular.getName());
         ClientResponse regularResponse = mapper.toResponse(regular);
         assertNull(regularResponse.companyName());
@@ -75,22 +82,28 @@ class CarServiceWebMapperTest {
 
     @Test
     void mapsCarAndMechanicRequestsAndResponses() {
+        // Given
         Client owner = TestFixtures.client();
         TestFixtures.withId(owner, 5L);
-        Car car = mapper.toDomain(new CreateCarRequest(
+        CreateCarRequest carRequest = new CreateCarRequest(
                 " testvin ",
                 "Test",
                 "Model",
                 2020,
                 5L
-        ), owner);
+        );
+        CreateMechanicRequest mechanicRequest = new CreateMechanicRequest("Test Mechanic", "General");
+
+        // When
+        Car car = mapper.toDomain(carRequest, owner);
         TestFixtures.withId(car, 6L);
-        Mechanic mechanic = mapper.toDomain(new CreateMechanicRequest("Test Mechanic", "General"));
+        Mechanic mechanic = mapper.toDomain(mechanicRequest);
         TestFixtures.withId(mechanic, 7L);
 
         CarResponse carResponse = mapper.toResponse(car);
         MechanicResponse mechanicResponse = mapper.toResponse(mechanic);
 
+        // Then
         assertEquals("TESTVIN", car.getVin());
         assertEquals(5L, carResponse.ownerId());
         assertEquals("TESTVIN", carResponse.vin());
@@ -100,6 +113,7 @@ class CarServiceWebMapperTest {
 
     @Test
     void mapsOrderAndJobRequestsAndOrderResponse() {
+        // Given
         Client owner = TestFixtures.client();
         Car car = TestFixtures.car(owner);
         Instant createdAt = Instant.parse("2025-01-02T03:04:05Z");
@@ -119,9 +133,11 @@ class CarServiceWebMapperTest {
         TestFixtures.withId(mechanic, 12L);
         order.assignMechanic(mechanic, false);
 
+        // When
         OrderResponse response = mapper.toResponse(order);
         JobResponse jobResponse = mapper.toResponse(job);
 
+        // Then
         assertEquals(10L, response.id());
         assertEquals(car.getVin(), response.carVin());
         assertEquals(OrderPriority.URGENT, response.priority());
@@ -136,6 +152,7 @@ class CarServiceWebMapperTest {
 
     @Test
     void mapsOrdersWithoutMechanicAndMoneyResponsesWithScaleTwo() {
+        // Given
         Client owner = TestFixtures.client();
         RepairOrder order = new RepairOrder(
                 TestFixtures.car(owner),
@@ -143,16 +160,46 @@ class CarServiceWebMapperTest {
                 Instant.parse("2025-01-02T03:04:05Z")
         );
 
+        // When
         OrderResponse response = mapper.toResponse(order);
         PriceResponse priceResponse = mapper.toResponse(
                 new BigDecimal("10.005"),
                 new BigDecimal("4.1")
         );
 
+        // Then
         assertNull(response.mechanicId());
         assertNull(response.mechanicName());
         assertEquals(new BigDecimal("10.01"), priceResponse.basePrice());
         assertEquals(new BigDecimal("4.10"), priceResponse.finalPrice());
+    }
+
+    @Test
+    void mapsSingleAndBatchJobRequests() {
+        // Given
+        AddJobRequest singleRequest = new AddJobRequest(
+                "Single job",
+                new BigDecimal("12.345"),
+                new BigDecimal("1")
+        );
+        AddJobsRequest batchRequest = new AddJobsRequest(List.of(
+                new AddJobRequest("First job", new BigDecimal("20.00"), new BigDecimal("30.00")),
+                new AddJobRequest("Second job", new BigDecimal("40.00"), new BigDecimal("50.00"))
+        ));
+
+        // When
+        RepairJob singleJob = mapper.toDomain(singleRequest);
+        List<RepairOrderService.JobRequest> batch = mapper.toJobRequests(batchRequest);
+
+        // Then
+        assertEquals("Single job", singleJob.getDescription());
+        assertEquals(new BigDecimal("12.35"), singleJob.getLaborCost());
+        assertEquals(new BigDecimal("1.00"), singleJob.getPartsCost());
+        assertEquals(2, batch.size());
+        assertEquals("First job", batch.get(0).description());
+        assertEquals(new BigDecimal("20.00"), batch.get(0).laborCost());
+        assertEquals(new BigDecimal("30.00"), batch.get(0).partsCost());
+        assertEquals("Second job", batch.get(1).description());
     }
 
 }

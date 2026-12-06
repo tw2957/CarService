@@ -22,8 +22,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.function.Executable;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.Year;
 import java.util.stream.Stream;
 
@@ -37,6 +39,103 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("unit")
 class DomainInvariantTest {
+
+    @ParameterizedTest
+    @MethodSource("invalidDomainInputs")
+    void domainRejectsInvalidRequestEquivalentValues(
+            String invalidValue,
+            Executable domainOperation,
+            String expectedMessage
+    ) {
+        // Given
+        // Each case supplies an invalid value used by a corresponding request DTO.
+
+        // When
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                domainOperation
+        );
+
+        // Then
+        assertTrue(
+                exception.getMessage().contains(expectedMessage),
+                () -> invalidValue + " should fail with a domain message containing " + expectedMessage
+        );
+    }
+
+    private static Stream<Arguments> invalidDomainInputs() {
+        Instant createdAt = Instant.parse("2025-01-02T03:04:05Z");
+        return Stream.of(
+                Arguments.of("blank client name", (Executable) () ->
+                        new Client("", "+380501234567", "person@example.com"), "Client name"),
+                Arguments.of("blank client phone", (Executable) () ->
+                        new Client("Person", " ", "person@example.com"), "Client phone"),
+                Arguments.of("malformed email", (Executable) () ->
+                        new Client("Person", "+380501234567", "invalid-email"), "email"),
+                Arguments.of("blank VIN", (Executable) () ->
+                        new Car(" ", "Brand", "Model", 2020, TestFixtures.client()), "Car VIN"),
+                Arguments.of("blank car brand", (Executable) () ->
+                        new Car("TESTVIN", " ", "Model", 2020, TestFixtures.client()), "Car brand"),
+                Arguments.of("blank car model", (Executable) () ->
+                        new Car("TESTVIN", "Brand", "", 2020, TestFixtures.client()), "Car model"),
+                Arguments.of("year below minimum", (Executable) () ->
+                        new Car("TESTVIN", "Brand", "Model", 1885, TestFixtures.client()), "Car year"),
+                Arguments.of("missing car owner", (Executable) () ->
+                        new Car("TESTVIN", "Brand", "Model", 2020, null), "Car owner"),
+                Arguments.of("blank mechanic name", (Executable) () ->
+                        new Mechanic("", "General"), "Mechanic name"),
+                Arguments.of("blank mechanic specialization", (Executable) () ->
+                        new Mechanic("Mechanic", " "), "Mechanic specialization"),
+                Arguments.of("blank order VIN", (Executable) () ->
+                        new Car("", "Brand", "Model", 2020, TestFixtures.client()), "Car VIN"),
+                Arguments.of("missing order priority", (Executable) () ->
+                        new RepairOrder(
+                                TestFixtures.car(TestFixtures.client()),
+                                null,
+                                createdAt
+                        ), "Order priority"),
+                Arguments.of("missing order car", (Executable) () ->
+                        new RepairOrder(null, OrderPriority.NORMAL, createdAt), "Order car"),
+                Arguments.of("blank job description", (Executable) () ->
+                        new RepairJob(" ", BigDecimal.ZERO, BigDecimal.ZERO), "Repair job description"),
+                Arguments.of("missing labor cost", (Executable) () ->
+                        new RepairJob("Job", null, BigDecimal.ZERO), "Labor cost"),
+                Arguments.of("negative labor cost", (Executable) () ->
+                        new RepairJob("Job", new BigDecimal("-0.01"), BigDecimal.ZERO), "Labor cost"),
+                Arguments.of("missing parts cost", (Executable) () ->
+                        new RepairJob("Job", BigDecimal.ZERO, null), "Parts cost"),
+                Arguments.of("negative parts cost", (Executable) () ->
+                        new RepairJob("Job", BigDecimal.ZERO, new BigDecimal("-0.01")), "Parts cost"),
+                Arguments.of("blank company name", (Executable) () ->
+                        new CorporateClient(
+                                "Contact",
+                                "+380501234567",
+                                "contact@example.com",
+                                " ",
+                                ClientDiscount.NONE
+                        ), "Company name"),
+                Arguments.of("missing company name", (Executable) () ->
+                        new CorporateClient(
+                                "Contact",
+                                "+380501234567",
+                                "contact@example.com",
+                                null,
+                                ClientDiscount.NONE
+                        ), "Company name"),
+                Arguments.of("missing labor discount", (Executable) () ->
+                        new ClientDiscount(null, BigDecimal.ZERO), "Labor discount"),
+                Arguments.of("negative parts discount", (Executable) () ->
+                        new ClientDiscount(BigDecimal.ZERO, new BigDecimal("-0.01")), "Parts discount"),
+                Arguments.of("missing assigned mechanic", (Executable) () -> {
+                    RepairOrder order = new RepairOrder(
+                            TestFixtures.car(TestFixtures.client()),
+                            OrderPriority.NORMAL,
+                            createdAt
+                    );
+                    order.assignMechanic(null, false);
+                }, "Mechanic must not be null")
+        );
+    }
 
     @ParameterizedTest
     @NullSource

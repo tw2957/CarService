@@ -98,68 +98,96 @@ class RestControllerWebMvcTest {
 
     @Test
     void clientCreateAndGetReturnExpectedStatusLocationAndJson() throws Exception {
+        // Given
         when(carService.registerClient(any(Client.class))).thenReturn(client);
         when(carService.getClient(10L)).thenReturn(client);
 
-        mockMvc.perform(post("/api/clients")
+        // When
+        var createResponse = mockMvc.perform(post("/api/clients")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Test Client","phone":"+380501234567","email":"test@example.com"}
-                                """))
+                                """));
+
+        // Then
+        createResponse
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", endsWith("/api/clients/10")))
                 .andExpect(jsonPath("$.id").value(10))
                 .andExpect(jsonPath("$.name").value("Test Client"))
                 .andExpect(jsonPath("$.companyName").doesNotExist());
 
-        mockMvc.perform(get("/api/clients/10"))
+        // When
+        var getResponse = mockMvc.perform(get("/api/clients/10"));
+
+        // Then
+        getResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("test@example.com"));
     }
 
     @Test
     void carCreateLoadsOwnerAndGetReturnsExpectedJson() throws Exception {
+        // Given
         when(carService.getClient(10L)).thenReturn(client);
         when(carService.registerCar(any(Car.class))).thenReturn(car);
         when(carService.getCar(20L)).thenReturn(car);
 
-        mockMvc.perform(post("/api/cars")
+        // When
+        var createResponse = mockMvc.perform(post("/api/cars")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"vin":"TESTVIN000000001","brand":"Test","model":"Model","year":2020,"ownerId":10}
-                                """))
+                                """));
+
+        // Then
+        createResponse
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", endsWith("/api/cars/20")))
                 .andExpect(jsonPath("$.vin").value(car.getVin()))
                 .andExpect(jsonPath("$.ownerId").value(10));
         verify(carService).getClient(10L);
 
-        mockMvc.perform(get("/api/cars/20"))
+        // When
+        var getResponse = mockMvc.perform(get("/api/cars/20"));
+
+        // Then
+        getResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ownerId").value(10));
     }
 
     @Test
     void mechanicCreateAndGetReturnExpectedStatusLocationAndJson() throws Exception {
+        // Given
         when(carService.registerMechanic(any(Mechanic.class))).thenReturn(mechanic);
         when(carService.getMechanic(30L)).thenReturn(mechanic);
 
-        mockMvc.perform(post("/api/mechanics")
+        // When
+        var createResponse = mockMvc.perform(post("/api/mechanics")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Test Mechanic","specialization":"General"}
-                                """))
+                                """));
+
+        // Then
+        createResponse
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", endsWith("/api/mechanics/30")))
                 .andExpect(jsonPath("$.specialization").value("General"));
 
-        mockMvc.perform(get("/api/mechanics/30"))
+        // When
+        var getResponse = mockMvc.perform(get("/api/mechanics/30"));
+
+        // Then
+        getResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Test Mechanic"));
     }
 
     @Test
     void orderCreateGetListAndPriceReturnExpectedJson() throws Exception {
+        // Given
         when(repairOrderService.createOrder("TESTVIN000000001", OrderPriority.NORMAL)).thenReturn(order);
         when(repairOrderService.getOrder(40L)).thenReturn(order);
         when(repairOrderService.getOrders(any(Pageable.class), isNull()))
@@ -169,30 +197,53 @@ class RestControllerWebMvcTest {
         when(repairOrderService.calculateBasePrice(40L)).thenReturn(new BigDecimal("40.00"));
         when(repairOrderService.calculateFinalPrice(40L)).thenReturn(new BigDecimal("45.00"));
 
-        mockMvc.perform(post("/api/orders")
+        // When
+        var createResponse = mockMvc.perform(post("/api/orders")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"vin":"TESTVIN000000001","priority":"NORMAL"}
-                                """))
+                                """));
+
+        // Then
+        createResponse
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", endsWith("/api/orders/40")))
                 .andExpect(jsonPath("$.carVin").value("TESTVIN000000001"))
                 .andExpect(jsonPath("$.jobs[0].id").value(50));
 
-        mockMvc.perform(get("/api/orders/40"))
+        // When
+        var getResponse = mockMvc.perform(get("/api/orders/40"));
+
+        // Then
+        getResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mechanicName").value("Test Mechanic"));
-        mockMvc.perform(get("/api/orders"))
+
+        // When
+        var listResponse = mockMvc.perform(get("/api/orders"));
+
+        // Then
+        listResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(40))
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(20))
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.totalPages").value(1));
-        mockMvc.perform(get("/api/orders").param("status", "CREATED"))
+
+        // When
+        var filteredResponse = mockMvc.perform(get("/api/orders").param("status", "CREATED"));
+
+        // Then
+        filteredResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].status").value("CREATED"));
-        mockMvc.perform(get("/api/orders/40/price"))
+
+        // When
+        var priceResponse = mockMvc.perform(get("/api/orders/40/price"));
+
+        // Then
+        priceResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.basePrice").value(40.0))
                 .andExpect(jsonPath("$.finalPrice").value(45.0));
@@ -201,7 +252,14 @@ class RestControllerWebMvcTest {
     @ParameterizedTest
     @MethodSource("invalidOrderPageParameters")
     void invalidOrderPageParametersReturnProblemDetails(String parameter, String value) throws Exception {
-        mockMvc.perform(get("/api/orders").param(parameter, value))
+        // Given
+        var request = get("/api/orders").param(parameter, value);
+
+        // When
+        var response = mockMvc.perform(request);
+
+        // Then
+        response
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400));
@@ -284,6 +342,7 @@ class RestControllerWebMvcTest {
 
     @Test
     void stateActionsReturnOrderAndCancelReturnsNoContent() throws Exception {
+        // Given
         when(repairOrderService.diagnose(40L)).thenReturn(order);
         when(repairOrderService.approve(40L)).thenReturn(order);
         when(repairOrderService.assignMechanic(40L, 30L)).thenReturn(order);
@@ -291,35 +350,71 @@ class RestControllerWebMvcTest {
         when(repairOrderService.complete(40L)).thenReturn(order);
         when(repairOrderService.cancel(40L)).thenReturn(order);
 
-        mockMvc.perform(post("/api/orders/40/diagnose"))
+        // When
+        var diagnoseResponse = mockMvc.perform(post("/api/orders/40/diagnose"));
+
+        // Then
+        diagnoseResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(40));
-        mockMvc.perform(post("/api/orders/40/approve"))
+
+        // When
+        var approveResponse = mockMvc.perform(post("/api/orders/40/approve"));
+
+        // Then
+        approveResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CREATED"));
-        mockMvc.perform(post("/api/orders/40/assign-mechanic")
+
+        // When
+        var assignResponse = mockMvc.perform(post("/api/orders/40/assign-mechanic")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"mechanicId":30}
-                                """))
+                                """));
+
+        // Then
+        assignResponse
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mechanicId").value(30));
-        mockMvc.perform(post("/api/orders/40/start"))
+
+        // When
+        var startResponse = mockMvc.perform(post("/api/orders/40/start"));
+
+        // Then
+        startResponse
                 .andExpect(status().isOk());
-        mockMvc.perform(post("/api/orders/40/complete"))
+
+        // When
+        var completeResponse = mockMvc.perform(post("/api/orders/40/complete"));
+
+        // Then
+        completeResponse
                 .andExpect(status().isOk());
-        mockMvc.perform(post("/api/orders/40/cancel"))
+
+        // When
+        var cancelResponse = mockMvc.perform(post("/api/orders/40/cancel"));
+
+        // Then
+        cancelResponse
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
     }
 
     @Test
     void invalidRequestBodyReturnsProblemDetailWithFieldErrors() throws Exception {
-        mockMvc.perform(post("/api/clients")
+        // Given
+        var request = post("/api/clients")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"","phone":"","email":"not-an-email"}
-                                """))
+                                """);
+
+        // When
+        var response = mockMvc.perform(request);
+
+        // Then
+        response
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))

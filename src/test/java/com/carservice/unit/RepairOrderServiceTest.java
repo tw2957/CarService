@@ -19,6 +19,10 @@ import com.carservice.exception.OrderNotFoundException;
 import com.carservice.exception.RepairJobNotFoundException;
 import com.carservice.service.CarService;
 import com.carservice.service.RepairOrderService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -174,6 +178,23 @@ class RepairOrderServiceTest {
 
             // When
             assertThrows(OrderNotFoundException.class, () -> service.getOrder(9999L));
+        }
+
+        @Test
+        void getOrdersLoadsJobsForTheRequestedPage() {
+            // Given
+            Pageable pageable = PageRequest.of(0, 20);
+            RepairOrder order = mock(RepairOrder.class);
+            Page<RepairOrder> expectedPage = new PageImpl<>(List.of(order), pageable, 1);
+            when(repairOrderManager.findPage(OrderStatus.CREATED, pageable)).thenReturn(expectedPage);
+
+            // When
+            Page<RepairOrder> page = service.getOrders(pageable, OrderStatus.CREATED);
+
+            // Then
+            assertSame(expectedPage, page);
+            verify(repairOrderManager).findPage(OrderStatus.CREATED, pageable);
+            verify(repairOrderManager).loadJobs(expectedPage.getContent());
         }
 
         @Test

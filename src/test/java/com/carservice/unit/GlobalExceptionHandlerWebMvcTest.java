@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -54,6 +55,7 @@ class GlobalExceptionHandlerWebMvcTest {
             int expectedStatus,
             String expectedTitle
     ) throws Exception {
+        // Given
         MockHttpServletRequestBuilder request = method.equals("POST")
                 ? post(path).contentType(MediaType.APPLICATION_JSON)
                 : get(path);
@@ -63,7 +65,11 @@ class GlobalExceptionHandlerWebMvcTest {
             request.content("{");
         }
 
-        mockMvc.perform(request)
+        // When
+        var response = mockMvc.perform(request);
+
+        // Then
+        response
                 .andExpect(status().is(expectedStatus))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").exists())
@@ -75,6 +81,25 @@ class GlobalExceptionHandlerWebMvcTest {
                 .andExpect(content().string(not(containsString("org."))))
                 .andExpect(content().string(not(containsString("SELECT"))))
                 .andExpect(content().string(not(containsString("at com."))));
+    }
+
+    @Test
+    void validationProblemListsTheInvalidFieldAndMessage() throws Exception {
+        // Given
+        MockHttpServletRequestBuilder request = post("/__errors/argument-validation")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"\"}");
+
+        // When
+        var response = mockMvc.perform(request);
+
+        // Then
+        response
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("name"))
+                .andExpect(jsonPath("$.errors[0].message").value("must not be blank"));
     }
 
     private static Stream<Arguments> exceptionMappings() {
