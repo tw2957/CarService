@@ -7,6 +7,7 @@ import com.carservice.domain.CorporateClient;
 import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
+import com.carservice.service.RepairOrderService;
 import com.carservice.web.dto.AddJobRequest;
 import com.carservice.web.dto.AddJobsRequest;
 import com.carservice.web.dto.CarResponse;
@@ -18,7 +19,6 @@ import com.carservice.web.dto.CreateOrderRequest;
 import com.carservice.web.dto.JobResponse;
 import com.carservice.web.dto.MechanicResponse;
 import com.carservice.web.dto.OrderResponse;
-import com.carservice.web.dto.PageResponse;
 import com.carservice.web.dto.PriceResponse;
 import org.springframework.stereotype.Component;
 
@@ -65,6 +65,16 @@ public class CarServiceWebMapper {
     public List<RepairJob> toDomain(AddJobsRequest request) {
         return request.jobs().stream()
                 .map(this::toDomain)
+                .toList();
+    }
+
+    public List<RepairOrderService.JobRequest> toJobRequests(AddJobsRequest request) {
+        return request.jobs().stream()
+                .map(job -> new RepairOrderService.JobRequest(
+                        job.description(),
+                        job.laborCost(),
+                        job.partsCost()
+                ))
                 .toList();
     }
 

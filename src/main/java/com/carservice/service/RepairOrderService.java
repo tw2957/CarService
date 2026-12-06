@@ -77,6 +77,10 @@ public class RepairOrderService {
         return getOrder(orderId).getJobs();
     }
 
+    public List<RepairOrder> getOrders() {
+        return repairOrderManager.findAll();
+    }
+
     public RepairJob getJob(long orderId, long jobId) {
         return getOrder(orderId).getJobs().stream()
                 .filter(job -> job.getId() != null && jobId == job.getId())
