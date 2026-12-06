@@ -1,0 +1,446 @@
+### Register a regular client — expected: 201 Created
+POST {{host}}/api/clients
+Content-Type: application/json
+
+{
+  "name": "Alex Johnson",
+  "phone": "+380501234567",
+  "email": "http-collection-run3-alex@example.com"
+}
+> {% client.global.set("clientId", response.body.id); %}
+
+### Register a corporate client with discounts — expected: 201 Created
+POST {{host}}/api/clients
+Content-Type: application/json
+
+{
+  "name": "Morgan Lee",
+  "phone": "+380671234567",
+  "email": "http-collection-run3-morgan@fleet.example",
+  "companyName": "Fleet Services Ltd",
+  "partsDiscountPercent": 10,
+  "laborDiscountPercent": 15
+}
+> {% client.global.set("corporateClientId", response.body.id); %}
+
+### Register a regular client's car — expected: 201 Created
+POST {{host}}/api/cars
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "brand": "Volkswagen",
+  "model": "Golf",
+  "year": 2022,
+  "ownerId": {{clientId}}
+}
+> {% client.global.set("carId", response.body.id); %}
+
+### Register a corporate client's car — expected: 201 Created
+POST {{host}}/api/cars
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600002",
+  "brand": "Toyota",
+  "model": "Corolla",
+  "year": 2023,
+  "ownerId": {{corporateClientId}}
+}
+> {% client.global.set("corporateCarId", response.body.id); %}
+
+### Register the primary mechanic — expected: 201 Created
+POST {{host}}/api/mechanics
+Content-Type: application/json
+
+{
+  "name": "HTTP Collection Run 3 Mechanic",
+  "specialization": "General repair"
+}
+> {% client.global.set("mechanicId", response.body.id); %}
+
+### Register a second mechanic for the busy-mechanic scenario — expected: 201 Created
+POST {{host}}/api/mechanics
+Content-Type: application/json
+
+{
+  "name": "HTTP Collection Run 3 Busy Mechanic",
+  "specialization": "Diagnostics"
+}
+> {% client.global.set("busyMechanicId", response.body.id); %}
+
+### Create a NORMAL order — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "priority": "NORMAL"
+}
+> {% client.global.set("normalOrderId", response.body.id); %}
+
+### Add the first job to the NORMAL order — expected: 201 Created
+POST {{host}}/api/orders/{{normalOrderId}}/jobs
+Content-Type: application/json
+
+{
+  "description": "Engine diagnostics",
+  "laborCost": 80.00,
+  "partsCost": 35.00
+}
+> {% client.global.set("normalJobId", response.body.id); %}
+
+### Add two jobs to the NORMAL order in a batch — expected: 201 Created
+POST {{host}}/api/orders/{{normalOrderId}}/jobs/batch
+Content-Type: application/json
+
+{
+  "jobs": [
+    {
+      "description": "Oil and filter replacement",
+      "laborCost": 45.00,
+      "partsCost": 120.50
+    },
+    {
+      "description": "Brake inspection",
+      "laborCost": 30.00,
+      "partsCost": 20.00
+    }
+  ]
+}
+> {% client.global.set("normalBatchJobId", response.body[0].id); %}
+
+### Get the NORMAL order's price — expected: 200 OK
+GET {{host}}/api/orders/{{normalOrderId}}/price
+
+### Diagnose the NORMAL order — expected: 200 OK
+POST {{host}}/api/orders/{{normalOrderId}}/diagnose
+
+### Approve the NORMAL order — expected: 200 OK
+POST {{host}}/api/orders/{{normalOrderId}}/approve
+
+### Assign a mechanic to the NORMAL order — expected: 200 OK
+POST {{host}}/api/orders/{{normalOrderId}}/assign-mechanic
+Content-Type: application/json
+
+{
+  "mechanicId": {{mechanicId}}
+}
+
+### Start the NORMAL order — expected: 200 OK
+POST {{host}}/api/orders/{{normalOrderId}}/start
+
+### Complete the first NORMAL job — expected: 200 OK
+POST {{host}}/api/orders/{{normalOrderId}}/jobs/{{normalJobId}}/complete
+
+### Complete the first batch job — expected: 200 OK
+POST {{host}}/api/orders/{{normalOrderId}}/jobs/{{normalBatchJobId}}/complete
+
+### Get remaining NORMAL jobs to identify the last job — expected: 200 OK
+GET {{host}}/api/orders/{{normalOrderId}}/jobs
+> {% client.global.set("lastNormalJobId", response.body[2].id); %}
+
+### Complete the last NORMAL job — expected: 200 OK
+POST {{host}}/api/orders/{{normalOrderId}}/jobs/{{lastNormalJobId}}/complete
+
+### Complete the NORMAL order — expected: 200 OK
+POST {{host}}/api/orders/{{normalOrderId}}/complete
+
+### Get final NORMAL commercial price — expected: 200 OK
+GET {{host}}/api/orders/{{normalOrderId}}/price
+
+### Create an URGENT order — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "priority": "URGENT"
+}
+> {% client.global.set("urgentOrderId", response.body.id); %}
+
+### Add the URGENT order's job — expected: 201 Created
+POST {{host}}/api/orders/{{urgentOrderId}}/jobs
+Content-Type: application/json
+
+{
+  "description": "Engine diagnostics",
+  "laborCost": 80.00,
+  "partsCost": 35.00
+}
+> {% client.global.set("urgentJobId", response.body.id); %}
+
+### Diagnose the URGENT order — expected: 200 OK
+POST {{host}}/api/orders/{{urgentOrderId}}/diagnose
+
+### Approve the URGENT order — expected: 200 OK
+POST {{host}}/api/orders/{{urgentOrderId}}/approve
+
+### Assign a mechanic to the URGENT order — expected: 200 OK
+POST {{host}}/api/orders/{{urgentOrderId}}/assign-mechanic
+Content-Type: application/json
+
+{
+  "mechanicId": {{mechanicId}}
+}
+
+### Start the URGENT order — expected: 200 OK
+POST {{host}}/api/orders/{{urgentOrderId}}/start
+
+### Complete the URGENT order's job — expected: 200 OK
+POST {{host}}/api/orders/{{urgentOrderId}}/jobs/{{urgentJobId}}/complete
+
+### Complete the URGENT order — expected: 200 OK
+POST {{host}}/api/orders/{{urgentOrderId}}/complete
+
+### Get final URGENT commercial price — expected: 200 OK
+GET {{host}}/api/orders/{{urgentOrderId}}/price
+
+### Create a corporate-discount order — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600002",
+  "priority": "NORMAL"
+}
+> {% client.global.set("corporateOrderId", response.body.id); %}
+
+### Add a job to the corporate-discount order — expected: 201 Created
+POST {{host}}/api/orders/{{corporateOrderId}}/jobs
+Content-Type: application/json
+
+{
+  "description": "Engine diagnostics",
+  "laborCost": 80.00,
+  "partsCost": 35.00
+}
+> {% client.global.set("corporateJobId", response.body.id); %}
+
+### Diagnose the corporate-discount order — expected: 200 OK
+POST {{host}}/api/orders/{{corporateOrderId}}/diagnose
+
+### Approve the corporate-discount order — expected: 200 OK
+POST {{host}}/api/orders/{{corporateOrderId}}/approve
+
+### Assign a mechanic to the corporate-discount order — expected: 200 OK
+POST {{host}}/api/orders/{{corporateOrderId}}/assign-mechanic
+Content-Type: application/json
+
+{
+  "mechanicId": {{mechanicId}}
+}
+
+### Start the corporate-discount order — expected: 200 OK
+POST {{host}}/api/orders/{{corporateOrderId}}/start
+
+### Complete the corporate-discount order's job — expected: 200 OK
+POST {{host}}/api/orders/{{corporateOrderId}}/jobs/{{corporateJobId}}/complete
+
+### Complete the corporate-discount order — expected: 200 OK
+POST {{host}}/api/orders/{{corporateOrderId}}/complete
+
+### Get final corporate-discount commercial price — expected: 200 OK
+GET {{host}}/api/orders/{{corporateOrderId}}/price
+
+### Create an empty order — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "priority": "NORMAL"
+}
+> {% client.global.set("emptyOrderId", response.body.id); %}
+
+### Diagnose the empty order — expected: 200 OK
+POST {{host}}/api/orders/{{emptyOrderId}}/diagnose
+
+### Approve the empty order — expected: 409 Conflict
+POST {{host}}/api/orders/{{emptyOrderId}}/approve
+
+### Create an order to test starting without a mechanic — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "priority": "NORMAL"
+}
+> {% client.global.set("noMechanicOrderId", response.body.id); %}
+
+### Add a job before starting without a mechanic — expected: 201 Created
+POST {{host}}/api/orders/{{noMechanicOrderId}}/jobs
+Content-Type: application/json
+
+{
+  "description": "Basic inspection",
+  "laborCost": 20.00,
+  "partsCost": 10.00
+}
+
+### Diagnose the no-mechanic order — expected: 200 OK
+POST {{host}}/api/orders/{{noMechanicOrderId}}/diagnose
+
+### Approve the no-mechanic order — expected: 200 OK
+POST {{host}}/api/orders/{{noMechanicOrderId}}/approve
+
+### Start without a mechanic — expected: 409 Conflict
+POST {{host}}/api/orders/{{noMechanicOrderId}}/start
+
+### Create an order that will keep a mechanic busy — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "priority": "NORMAL"
+}
+> {% client.global.set("busyOrderId", response.body.id); %}
+
+### Add a job to the busy order — expected: 201 Created
+POST {{host}}/api/orders/{{busyOrderId}}/jobs
+Content-Type: application/json
+
+{
+  "description": "Maintenance",
+  "laborCost": 25.00,
+  "partsCost": 15.00
+}
+> {% client.global.set("busyJobId", response.body.id); %}
+
+### Diagnose the busy order — expected: 200 OK
+POST {{host}}/api/orders/{{busyOrderId}}/diagnose
+
+### Approve the busy order — expected: 200 OK
+POST {{host}}/api/orders/{{busyOrderId}}/approve
+
+### Assign the second mechanic to the busy order — expected: 200 OK
+POST {{host}}/api/orders/{{busyOrderId}}/assign-mechanic
+Content-Type: application/json
+
+{
+  "mechanicId": {{busyMechanicId}}
+}
+
+### Start the busy order — expected: 200 OK
+POST {{host}}/api/orders/{{busyOrderId}}/start
+
+### Create the order that will request the busy mechanic — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600002",
+  "priority": "NORMAL"
+}
+> {% client.global.set("competingOrderId", response.body.id); %}
+
+### Add a job to the competing order — expected: 201 Created
+POST {{host}}/api/orders/{{competingOrderId}}/jobs
+Content-Type: application/json
+
+{
+  "description": "Tire inspection",
+  "laborCost": 18.00,
+  "partsCost": 12.00
+}
+
+### Diagnose the competing order — expected: 200 OK
+POST {{host}}/api/orders/{{competingOrderId}}/diagnose
+
+### Approve the competing order — expected: 200 OK
+POST {{host}}/api/orders/{{competingOrderId}}/approve
+
+### Assign a busy mechanic — expected: 409 Conflict
+POST {{host}}/api/orders/{{competingOrderId}}/assign-mechanic
+Content-Type: application/json
+
+{
+  "mechanicId": {{busyMechanicId}}
+}
+
+### Add a job to the completed NORMAL order — expected: 409 Conflict
+POST {{host}}/api/orders/{{normalOrderId}}/jobs
+Content-Type: application/json
+
+{
+  "description": "Post-completion repair",
+  "laborCost": 10.00,
+  "partsCost": 5.00
+}
+
+### Create an order for the forbidden transition scenario — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "priority": "NORMAL"
+}
+> {% client.global.set("forbiddenTransitionOrderId", response.body.id); %}
+
+### Transition directly from CREATED to COMPLETED — expected: 409 Conflict
+POST {{host}}/api/orders/{{forbiddenTransitionOrderId}}/complete
+
+### Register a duplicate VIN — expected: 409 Conflict
+POST {{host}}/api/cars
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "brand": "Volkswagen",
+  "model": "Duplicate",
+  "year": 2022,
+  "ownerId": {{clientId}}
+}
+
+### Submit an invalid client body — expected: 400 Bad Request
+POST {{host}}/api/clients
+Content-Type: application/json
+
+{
+  "name": "",
+  "phone": "",
+  "email": "not-an-email"
+}
+
+### Get an unknown order — expected: 404 Not Found
+GET {{host}}/api/orders/999999999
+
+### Create an order for the invalid-batch rollback check — expected: 201 Created
+POST {{host}}/api/orders
+Content-Type: application/json
+
+{
+  "vin": "RUN32026120600001",
+  "priority": "NORMAL"
+}
+> {% client.global.set("batchFailureOrderId", response.body.id); %}
+
+### Reject a batch containing one invalid job — expected: 400 Bad Request
+POST {{host}}/api/orders/{{batchFailureOrderId}}/jobs/batch
+Content-Type: application/json
+
+{
+  "jobs": [
+    {
+      "description": "Valid job that must not be saved",
+      "laborCost": 10.00,
+      "partsCost": 5.00
+    },
+    {
+      "description": "Invalid job",
+      "laborCost": -1.00,
+      "partsCost": 5.00
+    }
+  ]
+}
+
+### Verify the invalid batch saved no jobs — expected: 200 OK
+GET {{host}}/api/orders/{{batchFailureOrderId}}/jobs
+> {%
+client.test("invalid batch saved no jobs", function() {
+  client.assert(response.body.length === 0, "Expected no jobs after rejected batch");
+});
+%}
