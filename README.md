@@ -4,57 +4,84 @@ Car Service is a Spring Boot REST application for managing clients, cars, mechan
 
 ## Requirements
 
-- JDK 21 or newer
+- JDK 21
 - Maven 3.9 or newer
+- Docker Engine 18+ with Docker Compose
+- Spring Boot 4 (this project uses 4.1.3)
 - PostgreSQL 18
 
 ## Start the database and application
 
-Prerequisites:
-
-- JDK 21
-- Maven
-- Docker 18+ with `docker compose`
-
-Start PostgreSQL 18:
+Start the PostgreSQL 18 database from the repository root:
 
 ```bash
 docker compose up -d
 docker compose ps
 ```
 
-Start the REST application in another terminal:
+The database listens on `localhost:5432` (`carservice` database; credentials are in `docker-compose.yml` and `src/main/resources/application.yml`). Start the REST application in another terminal:
 
 ```bash
 mvn spring-boot:run
 ```
 
-The application listens at `http://localhost:8080`. Flyway applies the database migrations at startup. The Docker volume is mounted at `/var/lib/postgresql`; when upgrading from an older PostgreSQL data format, remove the volume with `docker compose down -v` before starting the database again.
+The application listens at `http://localhost:8080`. Flyway applies the database migrations at startup; Hibernate validates the migrated schema. The Docker volume is mounted at `/var/lib/postgresql`; when upgrading from an older PostgreSQL data format, remove the volume with `docker compose down -v` before starting the database again.
+
+## HTTP endpoints
+
+All endpoints are under `/api`. Resource creation returns `201 Created` with a `Location` header; successful reads and actions return `200 OK`, except cancellation, which returns `204 No Content`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` / `GET` | `/api/clients` / `/api/clients/{id}` | Register a client / fetch a client |
+| `POST` / `GET` | `/api/cars` / `/api/cars/{id}` | Register a car / fetch a car |
+| `POST` / `GET` | `/api/mechanics` / `/api/mechanics/{id}` | Register a mechanic / fetch a mechanic |
+| `POST` / `GET` | `/api/orders` / `/api/orders/{id}` | Create an order / fetch an order |
+| `GET` | `/api/orders/{id}/price` | Calculate base and final prices |
+| `GET` | `/api/orders/{id}/jobs` | List an order's jobs |
+| `GET` | `/api/orders/{id}/jobs/{jobId}` | Fetch a job |
+| `POST` | `/api/orders/{id}/jobs` | Add one job |
+| `POST` | `/api/orders/{id}/jobs/batch` | Add jobs atomically |
+| `POST` | `/api/orders/{id}/jobs/{jobId}/complete` | Complete a job |
+| `POST` | `/api/orders/{id}/diagnose`, `/api/orders/{id}/approve`, `/api/orders/{id}/assign-mechanic`, `/api/orders/{id}/start`, `/api/orders/{id}/complete`, `/api/orders/{id}/cancel` | Perform an explicit order lifecycle action |
+
+Validation and domain errors use RFC 9457 `application/problem+json` responses. The mapping is:
+
+| Status | Meaning |
+| --- | --- |
+| `400 Bad Request` | Invalid request fields, parameters, unreadable bodies, or invalid domain values |
+| `404 Not Found` | Requested resource does not exist |
+| `409 Conflict` | Duplicate VIN, optimistic-lock or data-integrity conflict, invalid current-state transition, or another business rule conflict |
+| `500 Internal Server Error` | Unexpected failure; clients receive generic details |
+
+`409 Conflict` is used when a request may be valid by itself but conflicts with the resource's current state; retrying after that state changes may succeed. See [docs/API_ERRORS.md](docs/API_ERRORS.md) for the full mapping and rationale. Responses do not expose SQL, stack traces, or exception class names.
 
 ## List orders
 
-`GET /api/orders` returns a `PageResponse` with `content`, `page`, `size`, `totalElements`, and `totalPages`. It accepts `page` (default `0`), `size` (default `20`), optional `status`, and `sort` values using `field,asc` or `field,desc` syntax. Sort fields are limited to `id`, `createdAt`, `status`, and `priority`; repeated `sort` parameters are allowed. Without a sort, orders are sorted by `createdAt` descending and then `id` descending. A requested size above 50 is clamped to 50. Negative pages, sizes below 1, and unsupported sort fields or directions return HTTP 400 with `application/problem+json`.
+`GET /api/orders` returns the custom `PageResponse` (`content`, `page`, `size`, `totalElements`, and `totalPages`), never Spring's `Page` JSON. Its parameters are:
+
+| Parameter | Default | Rules |
+| --- | --- | --- |
+| `page` | `0` | Zero-based; values below 0 return `400` |
+| `size` | `20` | Must be at least 1; values above 50 are clamped to 50 |
+| `sort` | `createdAt,desc` then `id,desc` | Repeatable; fields: `id`, `createdAt`, `status`, `priority`; direction: `asc` or `desc`. If a custom sort omits `id`, `id,desc` is appended for stable ordering. |
+| `status` | omitted | Optional filter: `CREATED`, `DIAGNOSED`, `APPROVED`, `IN_PROGRESS`, `COMPLETED`, or `CANCELLED` |
+
+Unsupported sort fields or directions, negative pages, and sizes below 1 return HTTP 400 with `application/problem+json`.
 
 The order page query does not fetch the jobs collection. The jobs for the returned page are loaded together by a second query, so SQL statement count remains bounded as page size increases.
 
 ## Run the IntelliJ HTTP collection
 
-Open `http/car-service.http` in IntelliJ IDEA, select the `local` environment from `http/http-client.env.json`, and use **Run all requests in file**. The collection stores generated resource IDs in HTTP-client global variables and runs its positive lifecycle and negative error scenarios in order. The invalid batch is followed by a GET request whose response handler asserts that no jobs were saved.
+Start the database and application first. Open `http/car-service.http` in IntelliJ IDEA, select the `local` environment from `http/http-client.env.json`, and use **Run all requests in file**. The collection stores generated resource IDs in HTTP-client global variables and runs its positive lifecycle and negative error scenarios in order. The invalid batch is followed by a GET request whose response handler asserts that no jobs were saved.
 
 The collection uses the existing local database and unique VINs. If a prior run left duplicate demo VINs, reset the local database with `docker compose down -v`, then repeat the database and application startup steps.
 
-Run the unit tests without a database:
-
-```bash
-mvn test -Dgroups=unit
-```
-
 ## Running tests by level
 
-Integration and E2E tests require Docker and use PostgreSQL 18 through Testcontainers.
+Each test level is in its own package and has a JUnit tag. Unit tests do not require a database. Integration and E2E tests require Docker and use PostgreSQL 18 through Testcontainers; migrations are applied by Flyway.
 
 ```bash
-mvn test
 mvn test -Dgroups=unit
 mvn test -Dgroups=integration
 mvn test -Dgroups=e2e
@@ -92,6 +119,18 @@ mvn clean test
 - `com.carservice.web.controller`, `com.carservice.web.dto`, `com.carservice.web.mapper`, and `com.carservice.web.error` — REST endpoints, API records, mapping, and RFC 9457 errors.
 - `http` — IntelliJ HTTP Client requests and local environment configuration.
 - `com.carservice.unit`, `com.carservice.integration`, and `com.carservice.e2e` — tagged JUnit 5 test levels; the integration and E2E tests share a PostgreSQL Testcontainers base.
+
+## Project layers
+
+Dependencies flow inward through the application layers; controllers handle HTTP, services coordinate use cases, managers own persistence operations, repositories provide Spring Data access, and domain objects enforce business rules.
+
+```text
+web (controllers, DTOs, mappers, errors)
+  -> service (application use cases)
+    -> manager (domain-oriented persistence operations)
+      -> repository (Spring Data JPA)
+        -> domain (entities and business rules)
+```
 
 ## Class diagram
 
