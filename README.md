@@ -4,7 +4,7 @@ Car Service is a Spring Boot REST application for managing clients, cars, mechan
 
 ## Requirements
 
-- JDK 21
+- JDK 25
 - Maven 3.9 or newer
 - Docker Engine 18+ with Docker Compose
 - Spring Boot 4 (this project uses 4.1.3)

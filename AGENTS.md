@@ -1,5 +1,5 @@
 # Project rules
-- Java 21, Maven, Spring Boot 4.1.x (never lower than 4), Spring Data JPA, PostgreSQL 18 in Docker (docker-compose.yml), Flyway, JUnit 5, Mockito, Testcontainers.
+- Java 25, Maven, Spring Boot 4.1.x (never lower than 4), Spring Data JPA, PostgreSQL 18 in Docker (docker-compose.yml), Flyway, JUnit 5, Mockito, Testcontainers.
 - Read docs/LAB4_REQUIREMENTS.md before every task; at the end report which requirement IDs the task touched (DONE/PARTIAL + evidence). Never commit.
 - Constructor injection only, no field @Autowired, no Lombok. All collection processing with Stream API (no for/while over collections). No Linked* collections.
 - Schema only through Flyway (ddl-auto=validate); never edit an applied migration, add V<n>__*.sql. spring.jpa.open-in-view stays false: every association a DTO mapper reads must be fetched by the query.
