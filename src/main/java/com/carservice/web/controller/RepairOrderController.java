@@ -1,6 +1,5 @@
 package com.carservice.web.controller;
 
-import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderStatus;
 import com.carservice.service.RepairOrderService;
@@ -31,8 +30,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -115,16 +112,9 @@ public class RepairOrderController {
             @PathVariable long orderId,
             @Valid @RequestBody AddJobRequest request
     ) {
-        RepairJob job = mapper.toDomain(request);
-        Set<Long> existingJobIds = repairOrderService.getJobs(orderId).stream()
-                .map(RepairJob::getId)
-                .collect(Collectors.toSet());
-        RepairOrder updatedOrder = repairOrderService.addJob(orderId, job);
-        JobResponse response = updatedOrder.getJobs().stream()
-                .filter(persistedJob -> !existingJobIds.contains(persistedJob.getId()))
-                .map(mapper::toResponse)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("The saved repair job could not be identified."));
+        JobResponse response = mapper.toResponse(
+                repairOrderService.addJob(orderId, mapper.toDomain(request))
+        );
         return ResponseEntity.created(ServletUriComponentsBuilder.fromCurrentRequest()
                         .path("/{jobId}")
                         .buildAndExpand(response.id())
@@ -137,15 +127,7 @@ public class RepairOrderController {
             @PathVariable long orderId,
             @Valid @RequestBody AddJobsRequest request
     ) {
-        Set<Long> existingJobIds = repairOrderService.getJobs(orderId).stream()
-                .map(RepairJob::getId)
-                .collect(Collectors.toSet());
-        RepairOrder updatedOrder = repairOrderService.addJobs(
-                orderId,
-                mapper.toJobRequests(request)
-        );
-        List<JobResponse> createdJobs = updatedOrder.getJobs().stream()
-                .filter(job -> !existingJobIds.contains(job.getId()))
+        List<JobResponse> createdJobs = repairOrderService.addJobs(orderId, mapper.toJobRequests(request)).stream()
                 .map(mapper::toResponse)
                 .toList();
         return ResponseEntity.status(HttpStatus.CREATED).body(createdJobs);
@@ -156,8 +138,7 @@ public class RepairOrderController {
             @PathVariable long orderId,
             @PathVariable long jobId
     ) {
-        repairOrderService.completeJob(orderId, jobId);
-        return ResponseEntity.ok(mapper.toResponse(repairOrderService.getJob(orderId, jobId)));
+        return ResponseEntity.ok(mapper.toResponse(repairOrderService.completeJob(orderId, jobId)));
     }
 
     @PostMapping("/{id}/diagnose")

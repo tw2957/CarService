@@ -84,7 +84,11 @@ public class RepairOrderService {
     }
 
     public RepairJob getJob(long orderId, long jobId) {
-        return getOrder(orderId).getJobs().stream()
+        return findJob(getOrder(orderId), jobId);
+    }
+
+    private RepairJob findJob(RepairOrder order, long jobId) {
+        return order.getJobs().stream()
                 .filter(job -> job.getId() != null && jobId == job.getId())
                 .findFirst()
                 .orElseThrow(() -> new RepairJobNotFoundException(jobId));
@@ -105,10 +109,12 @@ public class RepairOrderService {
     }
 
     @Transactional
-    public RepairOrder addJob(long orderId, RepairJob job) {
+    public RepairJob addJob(long orderId, RepairJob job) {
         RepairOrder order = getOrder(orderId);
+        int existingJobCount = order.getJobs().size();
         order.addJob(job);
-        return save(order);
+        RepairOrder savedOrder = save(order);
+        return createdJobs(savedOrder, existingJobCount, 1).get(0);
     }
 
     /**
@@ -120,12 +126,13 @@ public class RepairOrderService {
      * transaction, leaving no job from the batch persisted.</p>
      */
     @Transactional
-    public RepairOrder addJobs(long orderId, List<JobRequest> requests) {
+    public List<RepairJob> addJobs(long orderId, List<JobRequest> requests) {
         if (requests == null) {
             throw new IllegalArgumentException("Job requests must not be null");
         }
 
         RepairOrder order = getOrder(orderId);
+        int existingJobCount = order.getJobs().size();
         List<RepairJob> jobs = requests.stream()
                 .map(request -> {
                     if (request == null) {
@@ -140,7 +147,8 @@ public class RepairOrderService {
                 .toList();
 
         jobs.forEach(order::addJob);
-        return save(order);
+        RepairOrder savedOrder = save(order);
+        return createdJobs(savedOrder, existingJobCount, jobs.size());
     }
 
     @Transactional
@@ -179,10 +187,11 @@ public class RepairOrderService {
     }
 
     @Transactional
-    public RepairOrder completeJob(long orderId, long jobId) {
+    public RepairJob completeJob(long orderId, long jobId) {
         RepairOrder order = getOrder(orderId);
+        findJob(order, jobId);
         order.completeJob(jobId);
-        return save(order);
+        return findJob(save(order), jobId);
     }
 
     /**
@@ -237,6 +246,16 @@ public class RepairOrderService {
 
     private RepairOrder save(RepairOrder order) {
         return repairOrderManager.saveAndFlush(order);
+    }
+
+    private List<RepairJob> createdJobs(RepairOrder savedOrder, int existingJobCount, int expectedCount) {
+        List<RepairJob> jobs = savedOrder.getJobs().stream()
+                .skip(existingJobCount)
+                .toList();
+        if (jobs.size() != expectedCount) {
+            throw new IllegalStateException("The saved order does not contain the expected newly created jobs");
+        }
+        return jobs;
     }
 
     private record PricingInput(PriceBreakdown base, PricingContext context) {

@@ -359,9 +359,16 @@ class RepairOrderServiceTest {
         void addJobsSuccessAddsBatchAndSavesOnce() {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            RepairJob existingJob = TestFixtures.job(BigDecimal.ONE, BigDecimal.TEN);
+            setJobId(existingJob, 5L);
+            order.addJob(existingJob);
             when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
-            when(repairOrderManager.saveAndFlush(any(RepairOrder.class)))
-                    .thenAnswer(invocation -> invocation.getArgument(0));
+            when(repairOrderManager.saveAndFlush(any(RepairOrder.class))).thenAnswer(invocation -> {
+                RepairOrder savedOrder = invocation.getArgument(0);
+                setJobId(savedOrder.getJobs().get(1), 10L);
+                setJobId(savedOrder.getJobs().get(2), 20L);
+                return savedOrder;
+            });
             List<RepairOrderService.JobRequest> requests = List.of(
                     new RepairOrderService.JobRequest(
                             "Engine diagnostics",
@@ -376,14 +383,65 @@ class RepairOrderServiceTest {
             );
 
             // When
-            RepairOrder result = service.addJobs(1L, requests);
+            List<RepairJob> result = service.addJobs(1L, requests);
 
             // Then
-            assertEquals(2, result.getJobs().size());
-            assertEquals("Engine diagnostics", result.getJobs().get(0).getDescription());
-            assertEquals("Oil and filter replacement", result.getJobs().get(1).getDescription());
-            assertEquals(new BigDecimal("80.00"), result.getJobs().get(0).getLaborCost());
-            assertEquals(new BigDecimal("35.00"), result.getJobs().get(0).getPartsCost());
+            assertEquals(2, result.size());
+            assertEquals("Engine diagnostics", result.get(0).getDescription());
+            assertEquals("Oil and filter replacement", result.get(1).getDescription());
+            assertEquals(new BigDecimal("80.00"), result.get(0).getLaborCost());
+            assertEquals(new BigDecimal("35.00"), result.get(0).getPartsCost());
+            assertEquals(10L, result.get(0).getId());
+            assertEquals(20L, result.get(1).getId());
+            assertSame(order.getJobs().get(1), result.get(0));
+            verify(repairOrderManager).saveAndFlush(order);
+        }
+
+        @Test
+        void addJobReturnsThePersistedJob() {
+            // Given
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            RepairJob existingJob = TestFixtures.job(BigDecimal.ONE, BigDecimal.TEN);
+            setJobId(existingJob, 5L);
+            order.addJob(existingJob);
+            RepairJob job = TestFixtures.job(BigDecimal.ONE, BigDecimal.TEN);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
+            when(repairOrderManager.saveAndFlush(order)).thenAnswer(invocation -> {
+                setJobId(job, 10L);
+                return order;
+            });
+
+            // When
+            RepairJob result = service.addJob(1L, job);
+
+            // Then
+            assertSame(job, result);
+            assertEquals(10L, result.getId());
+            verify(repairOrderManager).saveAndFlush(order);
+        }
+
+        @Test
+        void completeJobReturnsTheCompletedJob() {
+            // Given
+            RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
+            RepairJob job = TestFixtures.job(BigDecimal.ONE, BigDecimal.TEN);
+            setJobId(job, 10L);
+            order.addJob(job);
+            order.diagnose();
+            order.approve();
+            Mechanic mechanic = TestFixtures.mechanic();
+            TestFixtures.withId(mechanic, 2L);
+            order.assignMechanic(mechanic, false);
+            order.startProgress(false);
+            when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
+            when(repairOrderManager.saveAndFlush(order)).thenReturn(order);
+
+            // When
+            RepairJob result = service.completeJob(1L, 10L);
+
+            // Then
+            assertSame(job, result);
+            assertTrue(result.isCompleted());
             verify(repairOrderManager).saveAndFlush(order);
         }
 

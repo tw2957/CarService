@@ -44,8 +44,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({GlobalExceptionHandler.class, GlobalExceptionHandlerWebMvcTest.ExceptionTestController.class})
 @Tag("unit")
 class GlobalExceptionHandlerWebMvcTest {
+    private final MockMvc mockMvc;
+
     @Autowired
-    private MockMvc mockMvc;
+    GlobalExceptionHandlerWebMvcTest(MockMvc mockMvc) {
+        this.mockMvc = mockMvc;
+    }
 
     @ParameterizedTest
     @MethodSource("exceptionMappings")

@@ -2,4 +2,4 @@
 
 `POST /api/orders/{orderId}/jobs/{jobId}/complete` returns the completed job as a `JobResponse`.
 
-The single-job creation route responds from the same `RepairJob` instance passed to the service, whose generated ID is assigned during persistence. The batch route snapshots existing job IDs before calling `addJobs`, then returns only jobs whose IDs were not in that snapshot. This avoids identifying newly created jobs by description or list position.
+The single-job creation route responds from the `RepairJob` returned by `RepairOrderService.addJob`. The batch route responds with the list returned by `RepairOrderService.addJobs`. Both service methods persist the order with `saveAndFlush` before returning, so generated job IDs are assigned. The completion route responds from the `RepairJob` returned by `RepairOrderService.completeJob`; the controller makes one service call for that action.

@@ -36,17 +36,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @Tag("integration")
 class RepairOrderWebIntegrationTest extends AbstractIsolatedDatabaseTest {
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    private final MockMvc mockMvc;
+    private final JdbcTemplate jdbcTemplate;
 
     @MockitoSpyBean
     private CarManager carManager;
 
     @MockitoSpyBean
     private RepairOrderManager repairOrderManager;
+
+    @Autowired
+    RepairOrderWebIntegrationTest(MockMvc mockMvc, JdbcTemplate jdbcTemplate) {
+        this.mockMvc = mockMvc;
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     @Test
     void orderAndJobRequestsPersistRowsAndDetachedGetEndpointsReturnDtos() throws Exception {

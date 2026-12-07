@@ -31,9 +31,12 @@ import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -359,39 +362,37 @@ class DomainInvariantTest {
     }
 
     @Test
-    void carServiceRejectsDuplicateClientId() {
+    void carServiceDoesNotCheckGeneratedClientIdBeforeSaving() {
         // Given
         CarServiceFixture fixture = carServiceFixture();
-        Client first = TestFixtures.client();
-        TestFixtures.withId(first, 1L);
-        when(fixture.clientManager().existsById(1L)).thenReturn(true);
+        Client client = TestFixtures.client();
+        TestFixtures.withId(client, 1L);
+        when(fixture.clientManager().save(client)).thenReturn(client);
 
         // When
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
-                () -> fixture.service().registerClient(first)
-        );
+        Client result = fixture.service().registerClient(client);
 
         // Then
-        assertTrue(exception.getMessage().contains("client with id"));
+        assertSame(client, result);
+        verify(fixture.clientManager(), never()).existsById(1L);
+        verify(fixture.clientManager()).save(client);
     }
 
     @Test
-    void carServiceRejectsDuplicateMechanicId() {
+    void carServiceDoesNotCheckGeneratedMechanicIdBeforeSaving() {
         // Given
         CarServiceFixture fixture = carServiceFixture();
-        Mechanic first = TestFixtures.mechanic();
-        TestFixtures.withId(first, 1L);
-        when(fixture.mechanicManager().existsById(1L)).thenReturn(true);
+        Mechanic mechanic = TestFixtures.mechanic();
+        TestFixtures.withId(mechanic, 1L);
+        when(fixture.mechanicManager().save(mechanic)).thenReturn(mechanic);
 
         // When
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
-                () -> fixture.service().registerMechanic(first)
-        );
+        Mechanic result = fixture.service().registerMechanic(mechanic);
 
         // Then
-        assertTrue(exception.getMessage().contains("mechanic with id"));
+        assertSame(mechanic, result);
+        verify(fixture.mechanicManager(), never()).existsById(1L);
+        verify(fixture.mechanicManager()).save(mechanic);
     }
 
     @Test

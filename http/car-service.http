@@ -1,22 +1,32 @@
 ### Register a regular client — expected: 201 Created
+< {%
+const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+request.variables.set("clientName", `HTTP Client ${suffix}`);
+request.variables.set("clientEmail", `http-${suffix}@example.com`);
+%}
 POST {{host}}/api/clients
 Content-Type: application/json
 
 {
-  "name": "Alex Johnson",
+  "name": "{{clientName}}",
   "phone": "+380501234567",
-  "email": "http-collection-run3-alex@example.com"
+  "email": "{{clientEmail}}"
 }
 > {% client.global.set("clientId", response.body.id); %}
 
 ### Register a corporate client with discounts — expected: 201 Created
+< {%
+const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+request.variables.set("corporateClientName", `HTTP Corporate Client ${suffix}`);
+request.variables.set("corporateClientEmail", `http-corporate-${suffix}@example.com`);
+%}
 POST {{host}}/api/clients
 Content-Type: application/json
 
 {
-  "name": "Morgan Lee",
+  "name": "{{corporateClientName}}",
   "phone": "+380671234567",
-  "email": "http-collection-run3-morgan@fleet.example",
+  "email": "{{corporateClientEmail}}",
   "companyName": "Fleet Services Ltd",
   "partsDiscountPercent": 10,
   "laborDiscountPercent": 15
@@ -24,11 +34,17 @@ Content-Type: application/json
 > {% client.global.set("corporateClientId", response.body.id); %}
 
 ### Register a regular client's car — expected: 201 Created
+< {%
+const alphabet = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789";
+const vin = Array.from({ length: 17 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+request.variables.set("vin", vin);
+client.global.set("primaryVin", vin);
+%}
 POST {{host}}/api/cars
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{vin}}",
   "brand": "Volkswagen",
   "model": "Golf",
   "year": 2022,
@@ -37,11 +53,17 @@ Content-Type: application/json
 > {% client.global.set("carId", response.body.id); %}
 
 ### Register a corporate client's car — expected: 201 Created
+< {%
+const alphabet = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789";
+const vin = Array.from({ length: 17 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+request.variables.set("vin", vin);
+client.global.set("corporateVin", vin);
+%}
 POST {{host}}/api/cars
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600002",
+  "vin": "{{vin}}",
   "brand": "Toyota",
   "model": "Corolla",
   "year": 2023,
@@ -50,21 +72,29 @@ Content-Type: application/json
 > {% client.global.set("corporateCarId", response.body.id); %}
 
 ### Register the primary mechanic — expected: 201 Created
+< {%
+const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+request.variables.set("mechanicName", `HTTP Mechanic ${suffix}`);
+%}
 POST {{host}}/api/mechanics
 Content-Type: application/json
 
 {
-  "name": "HTTP Collection Run 3 Mechanic",
+  "name": "{{mechanicName}}",
   "specialization": "General repair"
 }
 > {% client.global.set("mechanicId", response.body.id); %}
 
 ### Register a second mechanic for the busy-mechanic scenario — expected: 201 Created
+< {%
+const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+request.variables.set("busyMechanicName", `HTTP Busy Mechanic ${suffix}`);
+%}
 POST {{host}}/api/mechanics
 Content-Type: application/json
 
 {
-  "name": "HTTP Collection Run 3 Busy Mechanic",
+  "name": "{{busyMechanicName}}",
   "specialization": "Diagnostics"
 }
 > {% client.global.set("busyMechanicId", response.body.id); %}
@@ -74,7 +104,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{primaryVin}}",
   "priority": "NORMAL"
 }
 > {% client.global.set("normalOrderId", response.body.id); %}
@@ -154,7 +184,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{primaryVin}}",
   "priority": "URGENT"
 }
 > {% client.global.set("urgentOrderId", response.body.id); %}
@@ -201,7 +231,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600002",
+  "vin": "{{corporateVin}}",
   "priority": "NORMAL"
 }
 > {% client.global.set("corporateOrderId", response.body.id); %}
@@ -248,7 +278,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{primaryVin}}",
   "priority": "NORMAL"
 }
 > {% client.global.set("emptyOrderId", response.body.id); %}
@@ -264,7 +294,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{primaryVin}}",
   "priority": "NORMAL"
 }
 > {% client.global.set("noMechanicOrderId", response.body.id); %}
@@ -293,7 +323,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{primaryVin}}",
   "priority": "NORMAL"
 }
 > {% client.global.set("busyOrderId", response.body.id); %}
@@ -331,7 +361,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600002",
+  "vin": "{{corporateVin}}",
   "priority": "NORMAL"
 }
 > {% client.global.set("competingOrderId", response.body.id); %}
@@ -375,7 +405,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{primaryVin}}",
   "priority": "NORMAL"
 }
 > {% client.global.set("forbiddenTransitionOrderId", response.body.id); %}
@@ -388,7 +418,7 @@ POST {{host}}/api/cars
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{primaryVin}}",
   "brand": "Volkswagen",
   "model": "Duplicate",
   "year": 2022,
@@ -413,7 +443,7 @@ POST {{host}}/api/orders
 Content-Type: application/json
 
 {
-  "vin": "RUN32026120600001",
+  "vin": "{{primaryVin}}",
   "priority": "NORMAL"
 }
 > {% client.global.set("batchFailureOrderId", response.body.id); %}

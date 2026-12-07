@@ -5,6 +5,7 @@ import com.carservice.domain.Client;
 import com.carservice.domain.ClientDiscount;
 import com.carservice.domain.CorporateClient;
 import com.carservice.domain.Mechanic;
+import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
 import com.carservice.domain.enums.OrderStatus;
@@ -25,7 +26,6 @@ import com.carservice.exception.DuplicateVinException;
 import com.carservice.manager.CarManager;
 import com.carservice.service.RepairOrderService;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -59,52 +59,58 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ActiveProfiles("test")
 @Tag("integration")
 class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTest {
+    private final JdbcTemplate jdbcTemplate;
+    private final CarService carService;
+    private final CarManager carManager;
+    private final RepairOrderService orderService;
+    private final PricingRuleEngine pricingRuleEngine;
+    private final CarRepository carRepository;
+    private final ClientRepository clientRepository;
+    private final MechanicRepository mechanicJpaRepository;
+    private final RepairOrderRepository jpaRepairOrderRepository;
+    private final TransactionTemplate transactionTemplate;
+    private final EntityManager entityManager;
 
     @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private CarService carService;
-
-    @Autowired
-    private CarManager carManager;
-
-    @Autowired
-    private RepairOrderService orderService;
-
-    @Autowired
-    private PricingRuleEngine pricingRuleEngine;
-
-    @Autowired
-    private CarRepository carRepository;
-
-    @Autowired
-    private ClientRepository clientRepository;
-
-    @Autowired
-    private MechanicRepository mechanicJpaRepository;
-
-    @Autowired
-    private RepairOrderRepository jpaRepairOrderRepository;
-
-    @Autowired
-    private TransactionTemplate transactionTemplate;
-
-    @PersistenceContext
-    private EntityManager entityManager;
+    PersistenceConfigurationIntegrationTest(
+            JdbcTemplate jdbcTemplate,
+            CarService carService,
+            CarManager carManager,
+            RepairOrderService orderService,
+            PricingRuleEngine pricingRuleEngine,
+            CarRepository carRepository,
+            ClientRepository clientRepository,
+            MechanicRepository mechanicJpaRepository,
+            RepairOrderRepository jpaRepairOrderRepository,
+            TransactionTemplate transactionTemplate,
+            EntityManager entityManager
+    ) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.carService = carService;
+        this.carManager = carManager;
+        this.orderService = orderService;
+        this.pricingRuleEngine = pricingRuleEngine;
+        this.carRepository = carRepository;
+        this.clientRepository = clientRepository;
+        this.mechanicJpaRepository = mechanicJpaRepository;
+        this.jpaRepairOrderRepository = jpaRepairOrderRepository;
+        this.transactionTemplate = transactionTemplate;
+        this.entityManager = entityManager;
+    }
 
     @Test
     void savesAndReloadsOrderWithJobsStatusAndMechanicFromDatabase() {
         // Given
         TestOrder testOrder = createOrder(OrderPriority.NORMAL);
-        RepairOrder order = orderService.addJobs(testOrder.order().getId(), List.of(
+        Long orderId = testOrder.order().getId();
+        List<RepairJob> jobs = orderService.addJobs(orderId, List.of(
                 jobRequest("Diagnostics", "40.00", "30.00"),
                 jobRequest("Repair", "60.00", "90.00")
         ));
-        orderService.diagnose(order.getId());
-        orderService.approve(order.getId());
-        orderService.assignMechanic(order.getId(), testOrder.mechanic().getId());
-        Long orderId = order.getId();
+        assertTrue(jobs.stream().allMatch(job -> job.getId() != null));
+        orderService.diagnose(orderId);
+        orderService.approve(orderId);
+        orderService.assignMechanic(orderId, testOrder.mechanic().getId());
 
         // When
         transactionTemplate.executeWithoutResult(status -> entityManager.clear());
@@ -117,6 +123,30 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
             assertEquals("Diagnostics", reloaded.getJobs().get(0).getDescription());
             assertEquals(testOrder.mechanic().getId(), reloaded.getMechanic().getId());
         });
+    }
+
+    @Test
+    void addJobsReturnsOnlyThePersistedJobsFromThatBatch() {
+        // Given
+        TestOrder testOrder = createOrder(OrderPriority.NORMAL);
+        Long orderId = testOrder.order().getId();
+        RepairJob existingJob = orderService.addJob(
+                orderId,
+                new RepairJob("Existing job", new BigDecimal("10.00"), new BigDecimal("5.00"))
+        );
+
+        // When
+        List<RepairJob> createdJobs = orderService.addJobs(orderId, List.of(
+                jobRequest("Batch job one", "20.00", "10.00"),
+                jobRequest("Batch job two", "30.00", "15.00")
+        ));
+
+        // Then
+        assertEquals(2, createdJobs.size());
+        assertEquals(List.of("Batch job one", "Batch job two"),
+                createdJobs.stream().map(RepairJob::getDescription).toList());
+        assertTrue(createdJobs.stream().allMatch(job ->
+                job.getId() != null && !job.getId().equals(existingJob.getId())));
     }
 
     @Test
@@ -139,14 +169,15 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
     @Test
     void serviceFindersLoadResponseAssociationsOutsideTransactions() {
         TestOrder testOrder = createOrder(OrderPriority.NORMAL);
-        RepairOrder orderWithJob = orderService.addJobs(
-                testOrder.order().getId(),
+        Long orderId = testOrder.order().getId();
+        orderService.addJobs(
+                orderId,
                 List.of(jobRequest("Detached read", "30.00", "20.00"))
         );
-        orderService.assignMechanic(orderWithJob.getId(), testOrder.mechanic().getId());
+        orderService.assignMechanic(orderId, testOrder.mechanic().getId());
 
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-        RepairOrder order = orderService.getOrder(orderWithJob.getId());
+        RepairOrder order = orderService.getOrder(orderId);
         Car car = carService.getCar(testOrder.car().getId());
         Client client = carService.getClient(testOrder.client().getId());
         Mechanic mechanic = carService.getMechanic(testOrder.mechanic().getId());
@@ -194,14 +225,15 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
                 client
         ));
         RepairOrder order = orderService.createOrder(car.getVin(), OrderPriority.URGENT);
-        order = orderService.addJob(
+        orderService.addJob(
                 order.getId(),
-                new com.carservice.domain.RepairJob(
+                new RepairJob(
                         "Pricing work",
                         new BigDecimal("60.03"),
                         new BigDecimal("40.00")
                 )
         );
+        order = orderService.getOrder(order.getId());
         PriceBreakdown base = new PriceBreakdown(
                 order.calculatePartsSubtotal(),
                 order.calculateLaborSubtotal()
@@ -226,14 +258,15 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
     void activeMechanicIndexRejectsSecondInProgressOrder() {
         TestOrder first = createOrder(OrderPriority.NORMAL);
         TestOrder second = createOrder(OrderPriority.NORMAL);
-        RepairOrder active = orderService.addJobs(
-                first.order().getId(),
+        Long activeOrderId = first.order().getId();
+        orderService.addJobs(
+                activeOrderId,
                 List.of(jobRequest("Active job", "50.00", "25.00"))
         );
-        orderService.diagnose(active.getId());
-        orderService.approve(active.getId());
-        orderService.assignMechanic(active.getId(), first.mechanic().getId());
-        orderService.startProgress(active.getId());
+        orderService.diagnose(activeOrderId);
+        orderService.approve(activeOrderId);
+        orderService.assignMechanic(activeOrderId, first.mechanic().getId());
+        orderService.startProgress(activeOrderId);
 
         DataIntegrityViolationException exception = assertThrows(
                 DataIntegrityViolationException.class,
@@ -250,37 +283,38 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
     void completePersistsCompletedStatusFinalPriceAndCompletionTimeTogether() {
         // Given
         TestOrder testOrder = createOrder(OrderPriority.NORMAL);
-        RepairOrder order = orderService.addJob(
-                testOrder.order().getId(),
-                new com.carservice.domain.RepairJob(
+        Long orderId = testOrder.order().getId();
+        orderService.addJob(
+                orderId,
+                new RepairJob(
                         "Completed repair",
                         new BigDecimal("50.00"),
                         new BigDecimal("100.00")
                 )
         );
-        orderService.diagnose(order.getId());
-        orderService.approve(order.getId());
-        orderService.assignMechanic(order.getId(), testOrder.mechanic().getId());
-        orderService.startProgress(order.getId());
-        Long jobId = orderService.getOrder(order.getId()).getJobs().get(0).getId();
-        orderService.completeJob(order.getId(), jobId);
+        orderService.diagnose(orderId);
+        orderService.approve(orderId);
+        orderService.assignMechanic(orderId, testOrder.mechanic().getId());
+        orderService.startProgress(orderId);
+        Long jobId = orderService.getOrder(orderId).getJobs().get(0).getId();
+        orderService.completeJob(orderId, jobId);
 
         // When
-        RepairOrder completed = orderService.complete(order.getId());
+        RepairOrder completed = orderService.complete(orderId);
         String status = jdbcTemplate.queryForObject(
                 "SELECT status FROM repair_orders WHERE id = ?",
                 String.class,
-                order.getId()
+                orderId
         );
         BigDecimal finalPrice = jdbcTemplate.queryForObject(
                 "SELECT final_price FROM repair_orders WHERE id = ?",
                 BigDecimal.class,
-                order.getId()
+                orderId
         );
         Boolean completedAtPresent = jdbcTemplate.queryForObject(
                 "SELECT completed_at IS NOT NULL FROM repair_orders WHERE id = ?",
                 Boolean.class,
-                order.getId()
+                orderId
         );
 
         // Then
@@ -296,26 +330,27 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
     void completeWithUnfinishedJobsLeavesDatabaseOrderUnchanged() {
         // Given
         TestOrder testOrder = createOrder(OrderPriority.NORMAL);
-        RepairOrder order = orderService.addJob(
-                testOrder.order().getId(),
-                new com.carservice.domain.RepairJob(
+        Long orderId = testOrder.order().getId();
+        orderService.addJob(
+                orderId,
+                new RepairJob(
                         "Unfinished repair",
                         new BigDecimal("50.00"),
                         new BigDecimal("100.00")
                 )
         );
-        orderService.diagnose(order.getId());
-        orderService.approve(order.getId());
-        orderService.assignMechanic(order.getId(), testOrder.mechanic().getId());
-        orderService.startProgress(order.getId());
-        OrderSnapshot before = orderSnapshot(order.getId());
+        orderService.diagnose(orderId);
+        orderService.approve(orderId);
+        orderService.assignMechanic(orderId, testOrder.mechanic().getId());
+        orderService.startProgress(orderId);
+        OrderSnapshot before = orderSnapshot(orderId);
 
         // When
-        assertThrows(IllegalStateException.class, () -> orderService.complete(order.getId()));
+        assertThrows(IllegalStateException.class, () -> orderService.complete(orderId));
 
         // Then
         assertEquals("IN_PROGRESS", before.status());
-        assertEquals(before, orderSnapshot(order.getId()));
+        assertEquals(before, orderSnapshot(orderId));
     }
 
     @Test
@@ -409,19 +444,20 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
     void explicitJpqlAndNativeQueriesReturnExpectedRowsAndReports() {
         // Given
         TestOrder completed = createOrder(OrderPriority.NORMAL);
-        RepairOrder order = orderService.addJobs(
-                completed.order().getId(),
+        Long completedOrderId = completed.order().getId();
+        orderService.addJobs(
+                completedOrderId,
                 List.of(jobRequest("Reportable work", "30.00", "20.00"))
         );
-        orderService.diagnose(order.getId());
-        orderService.approve(order.getId());
-        orderService.assignMechanic(order.getId(), completed.mechanic().getId());
-        orderService.startProgress(order.getId());
+        orderService.diagnose(completedOrderId);
+        orderService.approve(completedOrderId);
+        orderService.assignMechanic(completedOrderId, completed.mechanic().getId());
+        orderService.startProgress(completedOrderId);
         orderService.completeJob(
-                order.getId(),
-                orderService.getOrder(order.getId()).getJobs().get(0).getId()
+                completedOrderId,
+                orderService.getOrder(completedOrderId).getJobs().get(0).getId()
         );
-        orderService.complete(order.getId());
+        orderService.complete(completedOrderId);
 
         TestOrder created = createOrder(OrderPriority.NORMAL);
 
@@ -436,7 +472,7 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
         assertTrue(mechanicJpaRepository.findById(completed.mechanic().getId()).isPresent());
         assertEquals(2, mechanicJpaRepository.findAll().size());
 
-        assertTrue(jpaRepairOrderRepository.findById(order.getId()).isPresent());
+        assertTrue(jpaRepairOrderRepository.findById(completedOrderId).isPresent());
         assertEquals(2, jpaRepairOrderRepository.findAll().size());
         assertEquals(1, jpaRepairOrderRepository.findByStatus(OrderStatus.COMPLETED).size());
         assertEquals(1, jpaRepairOrderRepository.findByStatus(OrderStatus.CREATED).size());

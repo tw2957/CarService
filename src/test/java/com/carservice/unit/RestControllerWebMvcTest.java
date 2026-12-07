@@ -47,6 +47,8 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -65,14 +67,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({CarServiceWebMapper.class, GlobalExceptionHandler.class})
 @Tag("unit")
 class RestControllerWebMvcTest {
-    @Autowired
-    private MockMvc mockMvc;
+    private final MockMvc mockMvc;
 
     @MockitoBean
     private CarService carService;
 
     @MockitoBean
     private RepairOrderService repairOrderService;
+
+    @Autowired
+    RestControllerWebMvcTest(MockMvc mockMvc) {
+        this.mockMvc = mockMvc;
+    }
 
     private Client client;
     private Car car;
@@ -291,7 +297,7 @@ class RestControllerWebMvcTest {
         TestFixtures.withId(persistedSingleJob, 51L);
         when(repairOrderService.addJob(eq(40L), any(RepairJob.class))).thenAnswer(invocation -> {
             order.addJob(persistedSingleJob);
-            return order;
+            return persistedSingleJob;
         });
 
         mockMvc.perform(get("/api/orders/40/jobs"))
@@ -315,8 +321,7 @@ class RestControllerWebMvcTest {
         TestFixtures.withId(secondNewJob, 53L);
         order.addJob(firstNewJob);
         order.addJob(secondNewJob);
-        when(repairOrderService.getJobs(40L)).thenReturn(List.of(job, persistedSingleJob));
-        when(repairOrderService.addJobs(eq(40L), anyList())).thenReturn(order);
+        when(repairOrderService.addJobs(eq(40L), anyList())).thenReturn(List.of(firstNewJob, secondNewJob));
 
         mockMvc.perform(post("/api/orders/40/jobs/batch")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -332,12 +337,14 @@ class RestControllerWebMvcTest {
 
         RepairOrder inProgressOrder = createInProgressOrderWithCompletedJob();
         RepairJob completedJob = inProgressOrder.getJobs().get(0);
-        when(repairOrderService.completeJob(40L, 50L)).thenReturn(inProgressOrder);
-        when(repairOrderService.getJob(40L, 50L)).thenReturn(completedJob);
+        when(repairOrderService.completeJob(40L, 50L)).thenReturn(completedJob);
+        clearInvocations(repairOrderService);
         mockMvc.perform(post("/api/orders/40/jobs/50/complete"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(50))
                 .andExpect(jsonPath("$.completed").value(true));
+        verify(repairOrderService).completeJob(40L, 50L);
+        verify(repairOrderService, never()).getJob(40L, 50L);
     }
 
     @Test

@@ -38,22 +38,28 @@ class RepairOrderPaginationIntegrationTest extends AbstractIsolatedDatabaseTest 
     private static final int ORDER_COUNT = 55;
     private static final Instant FIRST_CREATED_AT = Instant.parse("2025-01-01T00:00:00Z");
 
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private ClientRepository clientRepository;
-
-    @Autowired
-    private CarRepository carRepository;
-
-    @Autowired
-    private RepairOrderRepository orderRepository;
-
-    @Autowired
-    private EntityManagerFactory entityManagerFactory;
+    private final MockMvc mockMvc;
+    private final ClientRepository clientRepository;
+    private final CarRepository carRepository;
+    private final RepairOrderRepository orderRepository;
+    private final EntityManagerFactory entityManagerFactory;
 
     private List<Long> orderIds;
+
+    @Autowired
+    RepairOrderPaginationIntegrationTest(
+            MockMvc mockMvc,
+            ClientRepository clientRepository,
+            CarRepository carRepository,
+            RepairOrderRepository orderRepository,
+            EntityManagerFactory entityManagerFactory
+    ) {
+        this.mockMvc = mockMvc;
+        this.clientRepository = clientRepository;
+        this.carRepository = carRepository;
+        this.orderRepository = orderRepository;
+        this.entityManagerFactory = entityManagerFactory;
+    }
 
     @BeforeEach
     void createOrders() {

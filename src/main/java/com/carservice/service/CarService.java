@@ -38,39 +38,26 @@ public class CarService {
 
     @Transactional
     public Client registerClient(Client client) {
-        Client registeredClient = requireNonNull(client, "Client");
-        if (registeredClient.getId() != null
-                && clientManager.existsById(registeredClient.getId())) {
-            throw new IllegalArgumentException(
-                    "A client with id " + registeredClient.getId() + " is already registered");
-        }
-        return clientManager.save(registeredClient);
+        return clientManager.save(client);
     }
 
     @Transactional
     public Car registerCar(Car car) {
-        Car registeredCar = requireNonNull(car, "Car");
-        String vin = registeredCar.getVin();
+        String vin = car.getVin();
         if (carManager.existsByVin(vin)) {
             throw new DuplicateVinException(vin);
         }
-        if (registeredCar.getOwner().getId() == null
-                || !clientManager.existsById(registeredCar.getOwner().getId())) {
+        if (car.getOwner().getId() == null
+                || !clientManager.existsById(car.getOwner().getId())) {
             throw new IllegalArgumentException(
-                    "Car owner with id " + registeredCar.getOwner().getId() + " must be registered first");
+                    "Car owner with id " + car.getOwner().getId() + " must be registered first");
         }
-        return carManager.save(registeredCar);
+        return carManager.save(car);
     }
 
     @Transactional
     public Mechanic registerMechanic(Mechanic mechanic) {
-        Mechanic registeredMechanic = requireNonNull(mechanic, "Mechanic");
-        if (registeredMechanic.getId() != null
-                && mechanicManager.existsById(registeredMechanic.getId())) {
-            throw new IllegalArgumentException(
-                    "A mechanic with id " + registeredMechanic.getId() + " is already registered");
-        }
-        return mechanicManager.save(registeredMechanic);
+        return mechanicManager.save(mechanic);
     }
 
     public Optional<Car> findCarByVin(String vin) {
@@ -104,13 +91,6 @@ public class CarService {
 
     public List<Mechanic> getMechanics() {
         return Collections.unmodifiableList(mechanicManager.findAll());
-    }
-
-    private static <T> T requireNonNull(T value, String fieldName) {
-        if (value == null) {
-            throw new IllegalArgumentException(fieldName + " must not be null");
-        }
-        return value;
     }
 
 }
