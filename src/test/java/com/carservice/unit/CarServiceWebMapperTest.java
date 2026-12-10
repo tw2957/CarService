@@ -8,7 +8,6 @@ import com.carservice.domain.Mechanic;
 import com.carservice.domain.RepairJob;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderPriority;
-import com.carservice.service.RepairOrderService;
 import com.carservice.web.dto.AddJobRequest;
 import com.carservice.web.dto.AddJobsRequest;
 import com.carservice.web.dto.CarResponse;
@@ -16,7 +15,6 @@ import com.carservice.web.dto.ClientResponse;
 import com.carservice.web.dto.CreateCarRequest;
 import com.carservice.web.dto.CreateClientRequest;
 import com.carservice.web.dto.CreateMechanicRequest;
-import com.carservice.web.dto.CreateOrderRequest;
 import com.carservice.web.dto.JobResponse;
 import com.carservice.web.dto.MechanicResponse;
 import com.carservice.web.dto.OrderResponse;
@@ -112,16 +110,12 @@ class CarServiceWebMapperTest {
     }
 
     @Test
-    void mapsOrderAndJobRequestsAndOrderResponse() {
+    void mapsOrderAndJobResponses() {
         // Given
         Client owner = TestFixtures.client();
         Car car = TestFixtures.car(owner);
         Instant createdAt = Instant.parse("2025-01-02T03:04:05Z");
-        RepairOrder order = mapper.toDomain(
-                new CreateOrderRequest(car.getVin(), OrderPriority.URGENT),
-                car,
-                createdAt
-        );
+        RepairOrder order = new RepairOrder(car, OrderPriority.URGENT, createdAt);
         TestFixtures.withId(order, 10L);
         List<RepairJob> jobs = mapper.toDomain(new AddJobsRequest(List.of(
                 new AddJobRequest("First job", new BigDecimal("12.345"), new BigDecimal("1"))
@@ -189,17 +183,17 @@ class CarServiceWebMapperTest {
 
         // When
         RepairJob singleJob = mapper.toDomain(singleRequest);
-        List<RepairOrderService.JobRequest> batch = mapper.toJobRequests(batchRequest);
+        List<RepairJob> batch = mapper.toDomain(batchRequest);
 
         // Then
         assertEquals("Single job", singleJob.getDescription());
         assertEquals(new BigDecimal("12.35"), singleJob.getLaborCost());
         assertEquals(new BigDecimal("1.00"), singleJob.getPartsCost());
         assertEquals(2, batch.size());
-        assertEquals("First job", batch.get(0).description());
-        assertEquals(new BigDecimal("20.00"), batch.get(0).laborCost());
-        assertEquals(new BigDecimal("30.00"), batch.get(0).partsCost());
-        assertEquals("Second job", batch.get(1).description());
+        assertEquals("First job", batch.get(0).getDescription());
+        assertEquals(new BigDecimal("20.00"), batch.get(0).getLaborCost());
+        assertEquals(new BigDecimal("30.00"), batch.get(0).getPartsCost());
+        assertEquals("Second job", batch.get(1).getDescription());
     }
 
 }

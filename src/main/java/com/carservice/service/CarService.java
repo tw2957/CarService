@@ -89,8 +89,4 @@ public class CarService {
         return Collections.unmodifiableMap(cars);
     }
 
-    public List<Mechanic> getMechanics() {
-        return Collections.unmodifiableList(mechanicManager.findAll());
-    }
-
 }

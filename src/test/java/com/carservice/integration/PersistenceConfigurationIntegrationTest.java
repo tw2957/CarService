@@ -46,6 +46,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -354,19 +355,19 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
     }
 
     @Test
-    void addJobsWithInvalidThirdRequestPersistsNoneOfTheBatch() {
+    void addJobsWithNullThirdJobPersistsNoneOfTheBatch() {
         // Given
         TestOrder testOrder = createOrder(OrderPriority.NORMAL);
         Long orderId = testOrder.order().getId();
-        List<RepairOrderService.JobRequest> requests = List.of(
+        List<RepairJob> jobs = Stream.of(
                 jobRequest("First valid job", "10.00", "10.00"),
                 jobRequest("Second valid job", "20.00", "20.00"),
-                jobRequest("Invalid third job", "-1.00", "0.00")
-        );
+                null
+        ).toList();
         OrderSnapshot before = orderSnapshot(orderId);
 
         // When
-        assertThrows(IllegalArgumentException.class, () -> orderService.addJobs(orderId, requests));
+        assertThrows(IllegalArgumentException.class, () -> orderService.addJobs(orderId, jobs));
 
         // Then
         assertEquals(0, before.jobCount());
@@ -530,12 +531,12 @@ class PersistenceConfigurationIntegrationTest extends AbstractIsolatedDatabaseTe
         return new TestOrder(client, car, mechanic, order);
     }
 
-    private static RepairOrderService.JobRequest jobRequest(
+    private static RepairJob jobRequest(
             String description,
             String laborCost,
             String partsCost
     ) {
-        return new RepairOrderService.JobRequest(
+        return new RepairJob(
                 description,
                 new BigDecimal(laborCost),
                 new BigDecimal(partsCost)

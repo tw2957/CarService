@@ -369,13 +369,9 @@ class RepairOrderServiceTest {
                 setJobId(savedOrder.getJobs().get(2), 20L);
                 return savedOrder;
             });
-            List<RepairOrderService.JobRequest> requests = List.of(
-                    new RepairOrderService.JobRequest(
-                            "Engine diagnostics",
-                            new BigDecimal("80.00"),
-                            new BigDecimal("35.00")
-                    ),
-                    new RepairOrderService.JobRequest(
+            List<RepairJob> jobs = List.of(
+                    new RepairJob("Engine diagnostics", new BigDecimal("80.00"), new BigDecimal("35.00")),
+                    new RepairJob(
                             "Oil and filter replacement",
                             new BigDecimal("45.00"),
                             new BigDecimal("120.50")
@@ -383,7 +379,7 @@ class RepairOrderServiceTest {
             );
 
             // When
-            List<RepairJob> result = service.addJobs(1L, requests);
+            List<RepairJob> result = service.addJobs(1L, jobs);
 
             // Then
             assertEquals(2, result.size());
@@ -450,27 +446,19 @@ class RepairOrderServiceTest {
             // Given
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
             when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
-            List<RepairOrderService.JobRequest> requests = List.of(
-                    new RepairOrderService.JobRequest(
-                            "Valid job",
-                            new BigDecimal("10.00"),
-                            new BigDecimal("5.00")
-                    ),
-                    new RepairOrderService.JobRequest(
-                            "Invalid job",
-                            new BigDecimal("-1.00"),
-                            BigDecimal.ZERO
-                    )
-            );
+            List<RepairJob> jobs = Stream.of(
+                    TestFixtures.job(new BigDecimal("10.00"), new BigDecimal("5.00")),
+                    null
+            ).toList();
 
             // When
             IllegalArgumentException exception = assertThrows(
                     IllegalArgumentException.class,
-                    () -> service.addJobs(1L, requests)
+                    () -> service.addJobs(1L, jobs)
             );
 
             // Then
-            assertTrue(exception.getMessage().contains("must not be negative"));
+            assertEquals("Repair job must not be null", exception.getMessage());
             assertTrue(order.getJobs().isEmpty());
             verify(repairOrderManager, never()).saveAndFlush(any());
         }
@@ -481,18 +469,14 @@ class RepairOrderServiceTest {
             RepairOrder order = registeredOrder(1L, OrderPriority.NORMAL);
             order.cancel();
             when(repairOrderManager.findById(1L)).thenReturn(Optional.of(order));
-            List<RepairOrderService.JobRequest> requests = List.of(
-                    new RepairOrderService.JobRequest(
-                            "Valid job",
-                            new BigDecimal("10.00"),
-                            new BigDecimal("5.00")
-                    )
+            List<RepairJob> jobs = List.of(
+                    TestFixtures.job(new BigDecimal("10.00"), new BigDecimal("5.00"))
             );
 
             // When
             IllegalStateException exception = assertThrows(
                     IllegalStateException.class,
-                    () -> service.addJobs(1L, requests)
+                    () -> service.addJobs(1L, jobs)
             );
 
             // Then

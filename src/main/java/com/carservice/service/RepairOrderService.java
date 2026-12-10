@@ -29,13 +29,6 @@ import java.util.Optional;
 @Service
 @Transactional(readOnly = true)
 public class RepairOrderService {
-    public record JobRequest(
-            String description,
-            BigDecimal laborCost,
-            BigDecimal partsCost
-    ) {
-    }
-
     private final RepairOrderManager repairOrderManager;
     private final CarManager carManager;
     private final PricingRuleEngine priceCalculator;
@@ -79,10 +72,6 @@ public class RepairOrderService {
         return getOrder(orderId).getJobs();
     }
 
-    public List<RepairOrder> getOrders() {
-        return repairOrderManager.findAll();
-    }
-
     public RepairJob getJob(long orderId, long jobId) {
         return findJob(getOrder(orderId), jobId);
     }
@@ -120,32 +109,22 @@ public class RepairOrderService {
     /**
      * Adds a batch of jobs atomically.
      *
-     * <p>Every request is converted into a domain RepairJob before any job is added
-     * to the order. The jobs are then added through the domain model and the order
-     * is saved once. Any unchecked validation or domain exception rolls back the
-     * transaction, leaving no job from the batch persisted.</p>
+     * <p>The full batch is checked before any job is added to the order. The jobs
+     * are then added through the domain model and the order is saved once. Any
+     * unchecked domain exception rolls back the transaction, leaving no job from
+     * the batch persisted.</p>
      */
     @Transactional
-    public List<RepairJob> addJobs(long orderId, List<JobRequest> requests) {
-        if (requests == null) {
-            throw new IllegalArgumentException("Job requests must not be null");
+    public List<RepairJob> addJobs(long orderId, List<RepairJob> jobs) {
+        if (jobs == null) {
+            throw new IllegalArgumentException("Repair jobs must not be null");
         }
 
         RepairOrder order = getOrder(orderId);
+        if (jobs.stream().anyMatch(job -> job == null)) {
+            throw new IllegalArgumentException("Repair job must not be null");
+        }
         int existingJobCount = order.getJobs().size();
-        List<RepairJob> jobs = requests.stream()
-                .map(request -> {
-                    if (request == null) {
-                        throw new IllegalArgumentException("Job request must not be null");
-                    }
-                    return new RepairJob(
-                            request.description(),
-                            request.laborCost(),
-                            request.partsCost()
-                    );
-                })
-                .toList();
-
         jobs.forEach(order::addJob);
         RepairOrder savedOrder = save(order);
         return createdJobs(savedOrder, existingJobCount, jobs.size());

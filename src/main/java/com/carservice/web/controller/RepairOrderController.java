@@ -3,6 +3,7 @@ package com.carservice.web.controller;
 import com.carservice.domain.RepairOrder;
 import com.carservice.domain.enums.OrderStatus;
 import com.carservice.service.RepairOrderService;
+import com.carservice.web.LocationUriBuilder;
 import com.carservice.web.dto.AddJobRequest;
 import com.carservice.web.dto.AddJobsRequest;
 import com.carservice.web.dto.AssignMechanicRequest;
@@ -27,8 +28,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-
 import java.util.List;
 
 @RestController
@@ -53,10 +52,7 @@ public class RepairOrderController {
         OrderResponse response = mapper.toResponse(
                 repairOrderService.createOrder(request.vin(), request.priority())
         );
-        return ResponseEntity.created(ServletUriComponentsBuilder.fromCurrentRequest()
-                        .path("/{id}")
-                        .buildAndExpand(response.id())
-                        .toUri())
+        return ResponseEntity.created(LocationUriBuilder.fromCurrentRequest(response.id()))
                 .body(response);
     }
 
@@ -115,10 +111,7 @@ public class RepairOrderController {
         JobResponse response = mapper.toResponse(
                 repairOrderService.addJob(orderId, mapper.toDomain(request))
         );
-        return ResponseEntity.created(ServletUriComponentsBuilder.fromCurrentRequest()
-                        .path("/{jobId}")
-                        .buildAndExpand(response.id())
-                        .toUri())
+        return ResponseEntity.created(LocationUriBuilder.fromCurrentRequest(response.id()))
                 .body(response);
     }
 
@@ -127,7 +120,7 @@ public class RepairOrderController {
             @PathVariable long orderId,
             @Valid @RequestBody AddJobsRequest request
     ) {
-        List<JobResponse> createdJobs = repairOrderService.addJobs(orderId, mapper.toJobRequests(request)).stream()
+        List<JobResponse> createdJobs = repairOrderService.addJobs(orderId, mapper.toDomain(request)).stream()
                 .map(mapper::toResponse)
                 .toList();
         return ResponseEntity.status(HttpStatus.CREATED).body(createdJobs);

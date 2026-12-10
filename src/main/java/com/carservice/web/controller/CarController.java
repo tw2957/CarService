@@ -4,6 +4,7 @@ import com.carservice.domain.Client;
 import com.carservice.service.CarService;
 import com.carservice.web.dto.CarResponse;
 import com.carservice.web.dto.CreateCarRequest;
+import com.carservice.web.LocationUriBuilder;
 import com.carservice.web.mapper.CarServiceWebMapper;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -13,8 +14,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-
 @RestController
 @RequestMapping("/api/cars")
 public class CarController {
@@ -32,10 +31,7 @@ public class CarController {
         CarResponse response = mapper.toResponse(
                 carService.registerCar(mapper.toDomain(request, owner))
         );
-        return ResponseEntity.created(ServletUriComponentsBuilder.fromCurrentRequest()
-                        .path("/{id}")
-                        .buildAndExpand(response.id())
-                        .toUri())
+        return ResponseEntity.created(LocationUriBuilder.fromCurrentRequest(response.id()))
                 .body(response);
     }
 

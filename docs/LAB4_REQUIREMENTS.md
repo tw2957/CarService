@@ -32,3 +32,4 @@ REST
 - R25 All functional requirements of labs 1-3 keep working.
 - R26 Java, Maven, Spring Boot 4 (Web MVC, Validation, Data JPA), PostgreSQL, Flyway, JUnit 5, Mockito, Testcontainers, RestAssured or RestTestClient. Docker is required for integration tests.
 - R27 README: how to run the application, the database and EACH test level separately
+- R28 Job creation and completion controllers return the affected job(s) returned by their service methods; the HTTP collection generates unique registration data for each run.
